@@ -19,7 +19,7 @@ NeumaVision se organizó alrededor del flujo de inspección. Primero se prioriz�
 - El progreso y la coordinación de Jade se guardan en memoria. Un reinicio de Nina pierde ese estado. Como la solicitud de análisis permanece abierta, el arranque en frío y los lotes grandes dependen del timeout del proxy.
 - La regla de cruce usa la caja de cada roca. Una caja puede tocar la máscara por un píxel de fondo. Si una roca aparece en dos fotos, cada aparición se guarda como una detección de su imagen.
 - El mapa usa las coordenadas de la foto. La ubicación del marcador es aproximada. Para medir el ancho en unidades físicas también hace falta una escala válida.
-- Reprocesar una misión reemplaza las detecciones y sus estados de revisión y reparación. Con S3 configurado, el informe más reciente ocupa la misma clave por misión.
+- Reprocesar una misión reemplaza únicamente detecciones sin revisiones ni reparaciones registradas; en otro caso devuelve HTTP 409. Con S3 configurado, el informe más reciente ocupa la misma clave por misión.
 - El detector remoto cubre rocas y segmentación de pista. La automatización del dron y del hangar, la fotogrametría y la reconstrucción 3D quedan fuera del MVP.
 
 ## Mejoras pendientes

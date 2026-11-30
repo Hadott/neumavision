@@ -55,3 +55,27 @@ Desde `frontend/`, con las dependencias instaladas:
 ```bash
 npm run build
 ```
+
+## Rendimiento informado y control de versiones
+
+| Indicador | Valor | Alcance |
+| --- | --- | --- |
+| Procesamiento promedio | 2 s por imagen | Informado por el equipo con EC2 g6.xlarge / NVIDIA L4. |
+| PDF | Aproximadamente 10 s | Informado por el equipo. |
+| Lote de 200 imágenes | 400 s (6 min 40 s) | Extrapolación de 2 s por imagen, no medición independiente. |
+
+No se dispone del desglose de transferencia, persistencia y arranque en frío ni de tamaño de lote, distribución estadística o fecha de la medición. No presentar los valores como SLA ni como prueba de cumplimiento integral. Repetir con la infraestructura de destino, registrar commit, modelos, GPU, número y resolución de fotos, tiempos por fase, generación PDF, fallos y estado inicial de Jade.
+
+La suite del 25 de noviembre es histórica. Los cambios del 30 de noviembre incorporan pruebas de Bearer en imágenes, aislamiento, rechazo de reprocesamiento y encendido automático. No se ha ejecutado la suite en esta revisión documental. Registrar resultados actualizados y logs antes de entrega.
+
+| Caso de aceptación adicional | Evidencia requerida |
+| --- | --- |
+| Bearer en imágenes; token por query rechazado | 200 con cabecera, 401 con query, 404 entre faenas |
+| Reprocesamiento protegido | 409 y datos intactos |
+| Encendido anticipado y apagado | Estado EC2, logs de Nina/Jade |
+| Cancelación de carga | Interfaz permite cancelar transferencia y conserva selección |
+| Restauración | RDS + S3 + derivados locales recuperados |
+| Instalación limpia | Commit, comandos y salida de pruebas |
+| Lote representativo | Duración real, errores y PDF |
+
+La documentación del entrenamiento de IA se mantiene fuera de este alcance.

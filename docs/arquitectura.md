@@ -5,7 +5,7 @@ NeumaVision separa la aplicación web del servicio que analiza las fotos. En AWS
 ```mermaid
 flowchart LR
     Web["Navegador · React"] -->|API REST| Nina["Nina · FastAPI en EC2"]
-    Web -->|Teselas del mapa| OSM["OpenStreetMap"]
+    Web -->|Teselas HTTPS| OSM["Esri / OpenStreetMap"]
     Nina -->|SQL| RDS["Amazon RDS · PostgreSQL"]
     Nina -->|Lectura y escritura de objetos| S3["Amazon S3 · Bucket privado"]
     Nina -->|"HTTP multipart · POST /predict"| Jade["Jade · Inferencia en EC2 con GPU"]
@@ -17,7 +17,7 @@ flowchart LR
 
 | Componente | Qué hace |
 | --- | --- |
-| **Frontend** | La interfaz está hecha con React y TypeScript. Desde el navegador se crean misiones, se suben fotos y se revisan los hallazgos. React Leaflet muestra los hallazgos geolocalizados sobre un mapa base de OpenStreetMap. |
+| **Frontend** | La interfaz está hecha con React y TypeScript. Desde el navegador se crean misiones, se suben fotos y se revisan los hallazgos. React Leaflet muestra los hallazgos geolocalizados; el Dashboard usa Esri World Imagery y MapPanel admite calles de OpenStreetMap y satélite de Esri. |
 | **Backend (Nina)** | FastAPI autentica a los usuarios, controla el acceso por faena, valida las imágenes y coordina su análisis. También sirve los archivos al navegador y genera los informes PDF. |
 | **Inferencia (Jade)** | Usa dos modelos YOLO26, uno para detectar rocas y otro para segmentar la pista. Cruza las detecciones con la máscara del camino y calcula el ancho cuando hay datos suficientes. Devuelve los resultados a Nina. |
 | **PostgreSQL (Amazon RDS)** | Guarda las faenas, cuentas, misiones, metadatos de las imágenes, detecciones y referencias a informes. |
@@ -30,7 +30,7 @@ Las pruebas se hicieron en AWS con **Nina en una EC2 `t3.medium`**, y **Jade en 
 ## Cómo circulan los datos
 
 1. **Carga.** El navegador envía las fotos a la API mediante un formulario multipart. Nina valida la cuenta y su acceso a la faena, registra la misión y extrae las coordenadas GPS si están disponibles en el EXIF. Guarda los originales en S3 cuando hay un bucket configurado o en el directorio local de carga.
-2. **Análisis.** Al pedir el procesamiento, Nina recupera los originales y envía las fotos una por una a `POST /predict` de Jade. Usa HTTP multipart y adjunta un token de servicio si está configurado. Jade devuelve las detecciones y, cuando corresponde, el JPEG de análisis y los datos de ancho de pista.
+2. **Análisis.** Después de crear una misión, Nina solicita el encendido automático de Jade si está configurada. Al pedir el procesamiento, Nina recupera los originales y envía las fotos una por una a `POST /predict` de Jade. Usa HTTP multipart y adjunta un token de servicio si está configurado. Jade devuelve las detecciones y, cuando corresponde, el JPEG de análisis y los datos de ancho de pista.
 3. **Guardado.** Nina normaliza las coordenadas de las cajas y guarda las detecciones en PostgreSQL una vez analizadas todas las fotos. Si usa S3, también registra las claves de los JPEG de análisis. El procesamiento ocurre dentro de la solicitud HTTP. Mientras se ejecuta, la interfaz puede consultar el progreso en otra solicitud.
 4. **Revisión e informe.** El navegador recupera las detecciones y las imágenes a través de Nina. El operador puede revisar los hallazgos y registrar reparaciones. Cuando se solicita el informe, Nina genera el PDF y, si usa S3, guarda la última versión y su referencia en PostgreSQL.
 
@@ -47,3 +47,18 @@ En desarrollo, Vite redirige `/api` al backend local. El modo `mock` permite rec
 - [README e inicio rápido](../README.md)
 - [Backend, endpoints y modelo de datos](backend.md)
 - [Servicio de inferencia y configuración de Nina y Jade](../inference/README.md)
+
+## Topología actual y límites
+
+```mermaid
+flowchart LR
+    U[Navegador] -->|HTTP 5173| V[Vite en Nina 0.0.0.0:5173]
+    V -->|/api HTTP| B[Uvicorn 127.0.0.1:8000]
+    B -->|PostgreSQL 5432| R[RDS]
+    B -->|HTTPS 443| S[S3 privado]
+    B -->|HTTP 8001 privado| J[Jade FastAPI]
+    B -->|HTTPS AWS API| E[EC2 control]
+    U -->|HTTPS teselas| M[Esri / OSM]
+```
+
+Configuración actual confirmada por el equipo: Vite actúa como servidor y proxy de desarrollo. El servidor web definitivo, TLS y Docker son pendientes del despliegue empresarial. No confundir esta topología con una arquitectura de producción ya implementada. Jade no necesita acceso directo a RDS ni S3. [Infraestructura](infraestructura.md) · [Docker](docker.md).

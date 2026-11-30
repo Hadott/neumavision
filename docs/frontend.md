@@ -1,6 +1,6 @@
 # 4. Documentación del frontend
 
-La interfaz de NeumaVision es una aplicación de una sola página hecha con React y TypeScript. Vite inicia el entorno de desarrollo y prepara la compilación. El mapa usa React Leaflet con teselas de OpenStreetMap.
+La interfaz de NeumaVision es una aplicación de una sola página hecha con React y TypeScript. Vite inicia el entorno de desarrollo y prepara la compilación. El mapa usa React Leaflet: el Dashboard utiliza Esri World Imagery y MapPanel admite OpenStreetMap y Esri.
 
 ## Pantallas y navegación
 
@@ -22,7 +22,7 @@ La navegación usa el historial del navegador. Desde un hallazgo del Dashboard s
 | Estado | Qué muestra la interfaz |
 | --- | --- |
 | Carga de datos | El historial y el Dashboard indican que se están consultando los datos. Un error de la API se muestra en la pantalla correspondiente. |
-| Subida de fotos | La barra de progreso muestra el avance y, cuando se puede calcular, el tiempo restante. Al terminar se abre el detalle de la misión creada. |
+| Subida de fotos | La barra de progreso muestra el avance y, cuando se puede calcular, el tiempo restante. Se permite cancelar durante la transferencia mediante AbortController; no equivale a deshacer una creación ya recibida por el servidor. Al terminar se abre el detalle de la misión creada. |
 | Procesamiento | La interfaz distingue el arranque del detector, el análisis y el guardado. Consulta el avance de la misión aproximadamente cada segundo y abre la revisión al terminar. Si el análisis falla, muestra el error devuelto por la API. |
 | Revisión | El visor alterna entre segmentación, rocas y ambas vistas. Los filtros de clase y confianza ajustan las cajas visibles. Cada detección puede estar pendiente, confirmada o rechazada. |
 | Reparación | El Dashboard permite marcar un hallazgo como reparado o volver a pendiente. La reparación se registra por separado de la revisión. |
@@ -45,3 +45,23 @@ React mantiene en memoria los filtros, la selección de imagen y el progreso. La
 Desde `frontend/`, ejecuta `npm ci` y `npm run dev`. Vite sirve la interfaz en el puerto 5173 y redirige `/api` al backend local. El cliente usa `/api/v1` por defecto y permite cambiar la URL con `VITE_API_URL`. La configuración del backend y la primera cuenta se explican en el [inicio rápido](../README.md#inicio-rápido).
 
 `npm run build` verifica los tipos de TypeScript y genera el sitio en `frontend/dist/`. En el servidor web, las rutas de la interfaz deben devolver `index.html` al abrirlas directamente. Si la API comparte el mismo origen, `/api` debe apuntar al backend. [Configuración de Vite](../frontend/vite.config.ts) · [Documentación del backend](backend.md)
+
+## Integración y mantenimiento
+
+| Archivo | Responsabilidad adicional |
+| --- | --- |
+| `components/AuthenticatedImage.tsx` | Descarga protegida, Blob URL, IntersectionObserver para carga diferida, cancelación y liberación de URL al desmontar. |
+| `components/Animated.tsx` | Componentes visuales animados. |
+| `MapPanel.tsx` | Marcadores de imágenes y capas de mapa. |
+| `styles.css` | Estilos compartidos. |
+| `vite.config.ts` | Proxy /api, arranque local de Uvicorn si corresponde. |
+
+El cliente usa `api.ts` y `types.ts` como frontera con FastAPI. Para agregar una operación, actualizar los tipos, implementar la llamada con el cliente autenticado y manejar carga, éxito y error en el componente. No concatenar tokens en URLs. Las imágenes se obtienen con Bearer, cache no-store y Blob; el visor libera la URL cuando deja de utilizarla. El acceso real lo valida el backend, no la interfaz. El cierre de sesión borra la sesión local; no revoca tokens ya emitidos.
+
+La criticidad del Dashboard se calcula por confianza: >=0,80 crítico, >=0,60 moderado, inferior óptimo, con excepción de Carpeta Buen Estado (óptimo). No es una medida física del peligro; distinguir de la criticidad manual de imagen y de la clasificación por ancho.
+
+## Despliegue actual y evolución
+
+En Nina se ejecuta `npm run dev`: Vite/Node escucha en 0.0.0.0:5173 y reenvía /api a Uvicorn en 127.0.0.1:8000. Es la configuración de desarrollo actual, confirmada por el equipo. Vite puede iniciar el backend si no existe un proceso escuchando y no se define BACKEND_URL. BACKEND_PORT (8000 por defecto) y BACKEND_URL controlan el proxy; VITE_API_URL define la base que usa el cliente durante la compilación (por defecto /api/v1).
+
+Para un despliegue futuro, ejecutar npm ci y npm run build, publicar dist/ mediante el servidor o plataforma que seleccione NeumaDiesel, conservar el fallback SPA y el proxy /api, definir TLS y límites de carga/timeout. Nginx es una opción, no un requisito ni una implementación vigente. Evitar ejecutar simultáneamente dos procesos Uvicorn. No usar npm run preview como sustituto de un servidor de producción. Ver [infraestructura](infraestructura.md) y [dockerización pendiente](docker.md).

@@ -94,3 +94,16 @@ Abre [localhost:5173](http://localhost:5173). Vite inicia el backend en el puert
 - [API interactiva](http://localhost:8000/docs) con el backend en ejecución.
 
 Para correr las pruebas del backend, ejecuta `python -m pytest -q` desde `backend/` con el entorno virtual activo.
+
+## Guías de transferencia técnica
+
+- [Índice documental](docs/README.md)
+- [Integración con Jade](docs/integracion-inferencia.md)
+- [Almacenamiento S3 y archivos locales](docs/almacenamiento-s3.md)
+- [Diccionario de datos](docs/diccionario-de-datos.md)
+- [Seguridad](docs/seguridad.md)
+- [Flujos del backend](docs/flujos-backend.md)
+- [Entrega y migración](docs/entrega-y-migracion.md)
+- [Dockerización pendiente](docs/docker.md)
+
+El entorno actual utiliza Vite como servidor de desarrollo y proxy /api en Nina. El despliegue empresarial definitivo queda por definir. La documentación de entrenamiento de modelos se mantiene separada. No copiar credenciales o pesos privados a Git.

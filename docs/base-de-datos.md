@@ -133,3 +133,9 @@ alembic current
 alembic heads
 alembic upgrade head
 ```
+
+## Diccionario de datos y convenciones
+
+Ver [diccionario de datos](diccionario-de-datos.md) para tipos, nulabilidad, restricciones y significado por columna. El campo microsoft_subject es legado del esquema; la autenticación vigente es local con correo y contraseña. La carga actual extrae latitud y longitud, no rellena automáticamente altitud ni fecha_captura. Las cajas se normalizan respecto a las dimensiones originales. No existe un registro independiente de trabajos de inferencia ni una tabla de auditoría de eventos.
+
+PostgreSQL 18.3 en db.t4g.micro es la configuración de desarrollo informada por el equipo; dimensionar la capacidad de destino según requisitos.

@@ -148,3 +148,29 @@ La aplicación lee las variables de entorno y el archivo local ignorado `backend
 Antes de ejecutar migraciones en RDS de desarrollo, verifica que `DATABASE_URL` apunta a `neumavisiondb` y que `SELECT current_database()` devuelve ese mismo nombre.
 
 Desde `backend/`, con el entorno de Python y la configuración local listos, el punto de entrada es `uvicorn app.main:app --reload`.
+
+## Concurrencia y contratos de integración
+
+El bloqueo en memoria active_detection evita procesar simultáneamente la misma misión dentro del proceso. El análisis adquiere además SELECT FOR UPDATE sobre la misión en PostgreSQL; revisión, reparación, criticidad y eliminación toman el mismo bloqueo. Se mantiene durante el procesamiento y la transacción puede ser larga. El registro de progreso se limpia en finally, incluso si falla. No es una cola persistente: al reiniciar Nina se pierde el estado en memoria. Los objetos S3 escritos antes de un rollback no se revierten con SQL.
+
+El adaptador remoto valida dimensiones, confianza, límites de cajas y JPEG. La referencia del original se reconstruye con la ruta registrada; conservar el nombre del archivo físico y el layout de UPLOAD_DIR al migrar. La medición de ancho genera derivados locales que también requieren respaldo.
+
+Ejemplos de uso (sustituir valores, nunca versionar tokens):
+
+```bash
+BASE=http://127.0.0.1:8000/api/v1
+curl -s "$BASE/health"
+curl -s -X POST "$BASE/auth/login" -H 'Content-Type: application/json' \
+  -d '{"correo":"operador@example.invalid","contrasena":"<contraseña>"}'
+# TOKEN: valor token devuelto por login, obtenido de forma segura.
+curl -s -H "Authorization: Bearer $TOKEN" "$BASE/missions"
+curl -s -X POST -H "Authorization: Bearer $TOKEN" \
+  -F 'name=Inspección de prueba' -F 'files=@foto.jpg' "$BASE/missions"
+curl -s -X POST -H "Authorization: Bearer $TOKEN" "$BASE/missions/$MISSION_ID/detect"
+curl -s -H "Authorization: Bearer $TOKEN" "$BASE/missions/$MISSION_ID/detect/progress"
+curl -f -H "Authorization: Bearer $TOKEN" "$BASE/missions/$MISSION_ID/report?vista=ambas" -o informe.pdf
+```
+
+Para administrador, añadir -F "faena_id=$FAENA_ID" al crear misión. La consulta de progreso se realiza desde otra terminal durante el POST de detección. Los ejemplos ilustran el contrato y no fueron ejecutados en AWS.
+
+Ver [contrato de inferencia](integracion-inferencia.md), [almacenamiento](almacenamiento-s3.md), [seguridad](seguridad.md) y [flujos](flujos-backend.md).

@@ -37,8 +37,7 @@ Antes de realizar cambios importantes, leer también `PROJECT_CONTEXT.md`.
 
 ### IA
 
-- Modelo YOLO ya entrenado.
-- Pesos esperados en formato `best.pt`.
+- Servicio remoto con dos checkpoints ya entrenados: `weights_seg.pt` y `weights_det.pt`.
 - El servicio de inferencia debe estar separado del backend principal.
 - El servicio de inferencia no debe entrenar el modelo.
 - Debe recibir imágenes y devolver detecciones estructuradas.
@@ -80,10 +79,10 @@ Debe pertenecer a una FAENA.
 
 Estados iniciales esperados:
 
-- pendiente
-- procesando
-- completada
-- error
+- `uploaded`
+- `review`
+
+El avance temporal se expone aparte mediante `starting`, `processing`, `saving`.
 
 ### IMAGEN
 
@@ -206,26 +205,7 @@ Solo después agregar:
 
 Mantener endpoints REST simples y coherentes.
 
-Diseño inicial esperado:
-
-```text
-POST /auth/login
-
-POST /misiones
-GET  /misiones
-GET  /misiones/{id}
-
-POST /misiones/{id}/imagenes
-GET  /misiones/{id}/imagenes
-GET  /imagenes/{id}
-
-GET  /imagenes/{id}/detecciones
-
-GET  /misiones/{id}/informe
-POST /misiones/{id}/informe
-```
-
-No tratar este listado como inmutable si durante la implementación se detecta una estructura mejor, pero cualquier cambio debe mantener simplicidad y coherencia.
+El contrato vigente usa /api/v1, rutas /auth, /missions, /dashboard e /inference. Consultar [backend](docs/backend.md) y los routers; no recrear endpoints históricos.
 
 ## Base de datos
 
@@ -253,7 +233,7 @@ Usar variables de entorno para:
 
 - credenciales AWS;
 - URL de PostgreSQL;
-- secretos JWT;
+- clave de firma HMAC de sesión;
 - credenciales o claves externas;
 - configuración del servicio de inferencia.
 
@@ -263,24 +243,7 @@ credenciales a archivos versionados.
 
 ### RDS de desarrollo
 
-La instancia RDS de desarrollo es `neumavisiondb`, en `us-east-2`, con endpoint
-`neumavisiondb.c1ka8s46gz5i.us-east-2.rds.amazonaws.com`. La base de datos de la
-aplicación dentro de esa instancia también se llama `neumavisiondb`; conectarse a
-la instancia no selecciona automáticamente la base correcta.
-
-- Base de datos de la aplicación: `neumavisiondb`.
-- Usuario de conexión: `rock_admin`.
-- Puerto: `5432`.
-- URL local en `backend/.env`: `postgresql+psycopg://...@neumavisiondb.c1ka8s46gz5i.us-east-2.rds.amazonaws.com:5432/neumavisiondb`.
-- La contraseña solo debe estar en el `.env` local ignorado por Git; nunca copiarla a este archivo, al chat o a logs.
-- No confundir la base `neumavisiondb` con `rock_detector`, que existe en la instancia pero no es la base usada por la aplicación.
-- Antes de migrar o inicializar, verificar la URL y `SELECT current_database()` para confirmar que el destino es `neumavisiondb`; no ejecutar operaciones de esquema sobre otra base por defecto.
-- El acceso desde un PC requiere que RDS sea públicamente accesible y que el security group asociado permita entrada TCP `5432` desde la IP pública actual del PC como `/32`. No abrir el puerto a `0.0.0.0/0`.
-
-En la última comprobación, `neumavisiondb` contenía las tablas `faena`, `mision`,
-`imagen`, `deteccion`, `informe` y `alembic_version`. Si parecen faltar, primero
-verificar base y esquema seleccionados en el cliente PostgreSQL; no asumir que
-fueron borradas ni recrearlas antes de comprobar el destino.
+Consultar [infraestructura](docs/infraestructura.md) y [base de datos](docs/base-de-datos.md). La base de desarrollo es neumavisiondb en us-east-2. No versionar endpoints concretos, nombres de usuario de infraestructura ni secretos. Confirmar SELECT current_database() antes de migrar.
 
 ## Calidad del código
 
@@ -342,7 +305,6 @@ No implementar por ahora:
 - ECS;
 - procesamiento distribuido complejo;
 - tabla MODELO_IA;
-- tabla USUARIO;
 - fotogrametría;
 - nube de puntos;
 - reconstrucción 3D;

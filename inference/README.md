@@ -37,8 +37,7 @@ se leen del checkpoint. Una imagen sin rocas genera `detections: []`. Repetir un
 prueba con el mismo nombre sobrescribe sus salidas; usar `--output` para comparar
 umbrales. Pesos, imágenes y salidas están ignorados por Git.
 
-Esta prueba es independiente del backend. `requirements.txt` agrega únicamente
-Ultralytics para ejecutar ambos modelos YOLO26.
+Esta prueba es independiente del backend. `requirements.txt` incluye Ultralytics, FastAPI, Uvicorn, python-multipart y scikit-image.
 
 ## Cruce con la máscara del camino
 
@@ -100,7 +99,7 @@ las peticiones de inferencia se serializan con un lock para evitar ejecuciones
 simultáneas sobre los modelos. Usar un solo worker de inferencia.
 
 `POST /predict` recibe multipart `file`. Devuelve dimensiones, metadata de la
-máscara seleccionada, únicamente las rocas que intersectan el camino y un JPEG
+máscara seleccionada, las rocas que intersectan el camino en detections y las restantes en off_road_detections y un JPEG
 en base64 con la máscara y su etiqueta sin confianza. El backend guarda las
 rocas como `DETECCION`, normaliza las cajas y sirve la imagen procesada mediante
 `GET /api/v1/missions/{id}/images/{image_id}?analysis=true`, con el mismo control
@@ -110,8 +109,7 @@ Sin máscara se devuelve 422 y el backend responde 502; nunca se transforma esa
 situación en cero hallazgos. Un error al guardar resultados devuelve 503.
 La sustitución de detecciones en una misión es transaccional: si falla una
 imagen se conservan las detecciones anteriores. El JPEG derivado se guarda junto
-al original como `<archivo>.vision.jpg`. Actualmente ambos siguen en almacenamiento
-local del backend.
+al original como `<archivo>.vision.jpg`. Sin bucket ambos permanecen locales; con S3, originales y JPEG de análisis se almacenan en el bucket. Los derivados de ancho permanecen locales.
 
 Configuración del backend: `DETECTOR_MODE=remote`, `INFERENCE_URL`,
 `INFERENCE_TIMEOUT` (300 segundos por imagen) e `INFERENCE_TOKEN` opcional para
@@ -198,11 +196,11 @@ del camino con la máscara que devuelve Jade.
 sudo apt-get install --no-install-recommends libgl1
 ```
 
-Para las pruebas desde Nina, usar la IPv4 privada de Jade (`172.31.17.129`)
+Para las pruebas desde Nina, usar la IPv4 privada de Jade (`<IP_PRIVADA_JADE>`)
 y comprobar que el servicio de inferencia responde:
 
 ```bash
-curl -fsS --connect-timeout 5 http://172.31.17.129:8001/health
+curl -fsS --connect-timeout 5 http://<IP_PRIVADA_JADE>:8001/health
 ```
 
 La respuesta esperada es `{"status":"ok","pipeline":"road_rocks"}`.
@@ -213,7 +211,7 @@ cargado ambos checkpoints. La predicción comprueba que el pipeline completo
 funciona con el runtime de Jade.
 
 En la configuración de arranque del backend de Nina, definir
-`DETECTOR_MODE=remote`, `INFERENCE_URL=http://172.31.17.129:8001` y el mismo
+`DETECTOR_MODE=remote`, `INFERENCE_URL=http://<IP_PRIVADA_JADE>:8001` y el mismo
 `INFERENCE_TOKEN` de Jade. Conservar la configuración existente del backend y
 reiniciar su servicio. Desde la plataforma, crear una misión de prueba con una
 foto de camino y pulsar **Ejecutar detección**. Comprobar que se muestra la
@@ -242,7 +240,7 @@ arranca automáticamente con el sistema operativo. Configurar en Nina:
 | Variable | Valor |
 | --- | --- |
 | `DETECTOR_MODE` | `remote` |
-| `INFERENCE_URL` | `http://172.31.17.129:8001` |
+| `INFERENCE_URL` | `http://<IP_PRIVADA_JADE>:8001` |
 | `INFERENCE_TOKEN` | El mismo secreto de Jade |
 | `JADE_INSTANCE_ID` | ID EC2 de Jade |
 | `JADE_REGION` | Región de Jade (por defecto `us-east-2`) |
@@ -283,8 +281,7 @@ La consulta directa de especificaciones requiere `ec2:DescribeInstanceTypes` sob
 requiere `s3:PutObject` y `s3:GetObject` en los prefijos `originals/*`,
 `analysis/*` y `reports/*` del bucket. Ver [ejemplos de políticas de EC2](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ExamplePolicies_EC2.html).
 
-Instalar los requisitos del backend y aplicar la revisión Alembic
-`20261118_0008` antes de actualizar el servicio. Verificar la URL y
+Instalar los requisitos del backend y aplicar `alembic upgrade head` antes de actualizar el servicio, previa verificación y respaldo. La revisión vigente es `20261125_0012`; `20261118_0008` introdujo la clave de análisis. Verificar la URL y
 `SELECT current_database()` antes de migrar RDS. Esta revisión agrega a
 `imagen` la clave S3 opcional del JPEG procesado. Con el bucket configurado,
 Nina guarda los originales en `originals/{id_mision}/{archivo}` y elimina
@@ -318,3 +315,7 @@ Para validar en AWS, partir con Jade detenida y ejecutar la detección de una
 misión pequeña. Verificar que Jade pasa a `running`, que el visor carga el JPEG
 y las detecciones tras recargar la página, y que Jade pasa a `stopping` y luego
 a `stopped` tras 20 minutos sin trabajos.
+
+## Integración vigente
+
+Tras crear una misión válida en modo remoto con Jade administrada, Nina solicita su arranque automático. El arranque automático usa el timeout configurado y reintentos de capacidad hasta el plazo; el manual usa la política de 720 intentos cada 10 segundos. La detección puede esperar el arranque automático; si hay arranque manual activo puede devolver un error de disponibilidad. Ver [contrato de integración](../docs/integracion-inferencia.md). No se documenta aquí el entrenamiento.

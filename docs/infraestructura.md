@@ -6,7 +6,7 @@ La plataforma se probó en AWS con dos instancias EC2. **Nina usó una `t3.mediu
 
 | Conexión | Configuración |
 | --- | --- |
-| Navegador → aplicación | Servir la interfaz por HTTPS y redirigir `/api` a la API de Nina. |
+| Navegador → aplicación | Actual: HTTP 5173 a Vite, proxy /api a 127.0.0.1:8000. Para producción se recomienda HTTPS y restringir el acceso directo. |
 | Nina → Jade | Usar la IP privada de Jade cuando las instancias comparten VPC. Permitir TCP 8001 en Jade desde Nina. |
 | Nina → RDS | Permitir TCP 5432 hacia PostgreSQL desde Nina. Para acceso directo desde un PC al RDS de desarrollo, limitar la entrada a su IP pública como `/32`. |
 | Nina → S3 | Usar el rol de la instancia con permisos `s3:GetObject` y `s3:PutObject` sobre los prefijos `originals/*`, `analysis/*` y `reports/*` del bucket privado. |
@@ -68,3 +68,44 @@ La solicitud de detección espera el procesamiento de toda la misión. Ajusta el
 4. Si Nina administra Jade, prueba el arranque bajo demanda con Jade detenida. Desde **Administración** puedes consultar su estado, encenderla, apagarla y ajustar el plazo de inactividad. El ajuste hecho desde la interfaz se conserva mientras el proceso de Nina siga en ejecución.
 
 Para actualizar ambos servicios, prepara la misma revisión en las dos instancias, actualiza Jade primero y verifica su salud. Aplica las migraciones que requiera esa revisión antes de poner en servicio el backend actualizado. Vuelve a comprobar el flujo con una misión pequeña. [Guía de inferencia](../inference/README.md#despliegue-en-ec2-con-nina-y-jade)
+
+## Inventario del entorno de desarrollo (informado por el equipo)
+
+| Recurso | Configuración |
+| --- | --- |
+| Región | us-east-2 |
+| Nina | EC2 t3.medium, Ubuntu, plataforma |
+| Jade | EC2 g6.xlarge, Ubuntu, NVIDIA L4 |
+| RDS | PostgreSQL 18.3, db.t4g.micro, us-east-2a |
+| S3 | Bucket privado, nombre configurable |
+| Proxy actual | Vite/Node, 0.0.0.0:5173 → /api → Uvicorn 127.0.0.1:8000 |
+| Capacidad de disco/RDS | Dimensionar según volumen y retención requeridos por NeumaDiesel |
+| CUDA/PyTorch | Versiones instaladas no verificadas. Seleccionar versiones estables compatibles con driver, GPU y Ultralytics; registrar las efectivamente probadas. |
+| Docker | No implementado como despliegue integral; ver [sección pendiente](docker.md). |
+
+La configuración de producción de NeumaDiesel no está decidida. Los tipos anteriores son referencia, no capacidad mínima garantizada. Registrar versión Ubuntu, Python, Node, CUDA/PyTorch y driver en el acta de despliegue. Para verificar en Jade:
+
+```bash
+cat /etc/os-release
+nvidia-smi
+inference/.venv/bin/python -c 'import torch; print(torch.__version__, torch.version.cuda, torch.cuda.is_available())'
+```
+
+Ejecutar desde el checkout, adaptando la ruta del entorno virtual real. nvidia-smi informa la compatibilidad CUDA del driver, no necesariamente el runtime que usa PyTorch.
+
+### Puesta en marcha actual en Nina
+
+Desde frontend/, npm ci y npm run dev. Vite escucha en 0.0.0.0:5173; si Uvicorn no está disponible y no se define BACKEND_URL, intenta iniciarlo desde backend/.venv o backend/venv. Alternativamente iniciar Uvicorn manualmente con el comando anterior y luego Vite. No iniciar procesos duplicados. Verificar con ss -tlnp y curl http://127.0.0.1:8000/api/v1/health. La ruta /health no verifica RDS ni S3.
+
+La sección de compilación anterior describe una **alternativa futura**, no el despliegue actual. NeumaDiesel puede elegir Nginx, otro servidor, plataforma administrada u otro mecanismo compatible con SPA y /api. Antes de exponer el sistema a usuarios finales, definir HTTPS, autenticación, firewall, límites de cuerpo y timeout. Mantener 8000 accesible solo localmente y 8001 solo desde Nina. Evitar publicar 5432.
+
+### Aprovisionamiento de referencia
+
+1. Definir cuenta, región, presupuesto, VPC y subredes; crear security groups por componente. RDS debe usar un grupo de subredes válido y preferiblemente no ser público.
+2. Crear RDS PostgreSQL, base de aplicación y usuario de migración/aplicación; validar conexión desde Nina. El nombre de referencia de desarrollo es neumavisiondb, no un requisito para producción.
+3. Crear bucket privado con bloqueo de acceso público, cifrado y política de retención. Asignar rol de instancia Nina con permisos de objetos y control de Jade según [seguridad](seguridad.md).
+4. Crear Nina y Jade con almacenamiento persistente suficiente, Ubuntu y runtime requerido. Instalar driver NVIDIA en Jade y validar CUDA desde PyTorch.
+5. Configurar secretos fuera de Git, instalar los servicios, aplicar migraciones y crear el primer administrador. Realizar las pruebas de aceptación antes de abrir acceso.
+6. Configurar supervisión, backups y recuperación según [mantenimiento](mantenimiento-y-recuperacion.md). Ver [entrega y migración](entrega-y-migracion.md).
+
+No hay infraestructura como código en la revisión auditada. Los recursos AWS y sus políticas deberán configurarse en la cuenta de destino.

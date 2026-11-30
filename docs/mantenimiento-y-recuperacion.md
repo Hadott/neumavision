@@ -39,4 +39,15 @@ La retención de RDS, el versionado de S3 y la frecuencia de copias deben compro
 4. Antes de cambiar la conexión de Nina, prueba la copia restaurada. Inicia sesión, revisa una misión existente, abre un original y su imagen de análisis, comprueba las restricciones por faena y descarga un informe. Usa una misión de prueba para verificar que también funcionan las escrituras.
 5. Una vez validada la copia, dirige Nina a la base y al bucket recuperados, reinicia la API y repite las comprobaciones. Registra desde qué punto se restauró y qué datos quedaron fuera de ese punto.
 
-Reprocesar una misión reemplaza sus detecciones, incluidos los estados de revisión y reparación. Si necesitas recuperar esos estados históricos, búscalos en el respaldo de PostgreSQL. [Flujo de misiones](backend.md#flujo-de-una-misión)
+El reprocesamiento se bloquea con HTTP 409 si existen revisiones o reparaciones registradas. Las detecciones pendientes pueden sustituirse; no existe un historial de versiones de detecciones. Para recuperar estados históricos, utiliza un respaldo compatible de PostgreSQL. [Flujo de misiones](backend.md#flujo-de-una-misión)
+
+## Controles operacionales adicionales
+
+- Antes de migrar, detener nuevas cargas y análisis; esperar trabajos activos y tomar un punto coherente de RDS, S3 y UPLOAD_DIR. Las transacciones SQL no abarcan S3 ni archivos locales.
+- Los JPEG y JSON de ancho de pista permanecen locales incluso con S3. Conservar su ubicación relativa y los nombres físicos de originales; respaldar el directorio completo si se requiere recuperar la evidencia.
+- Los objetos S3 de misiones eliminadas, cargas fallidas o análisis sustituidos pueden quedar huérfanos. Inventariar y cotejar contra RDS antes de cualquier limpieza; no aplicar una regla de borrado masivo a originales activos.
+- Si el proxy corta una solicitud, consultar progreso y registros antes de reintentar. Si Nina reinicia, el progreso se pierde; verificar estado persistido y archivos derivados.
+- Consultar espacio libre con df -h; comprobar logs de Jade mediante journalctl -u neumavision-inference y los del proceso real de Nina (unidad no confirmada).
+- Definir RPO/RTO, retención, responsable y periodicidad de restauración con NeumaDiesel. No se ha acreditado un ensayo de recuperación en esta revisión.
+
+Para cambios de infraestructura, ver [entrega y migración](entrega-y-migracion.md).
