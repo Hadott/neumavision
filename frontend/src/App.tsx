@@ -264,6 +264,7 @@ export default function App() {
   const [busy, setBusy] = useState<Busy>(null);
   const [detectionStart, setDetectionStart] = useState<{ missionId: string; timestamp: number } | null>(null);
   const [elapsed, setElapsed] = useState(0);
+  const uploadController = useRef<AbortController | null>(null);
   const [uploadProgress, setUploadProgress] = useState<{ fraction: number; remaining: number | null } | null>(null);
   const [detectionProgress, setDetectionProgress] = useState<DetectionProgress | null>(null);
   const [detectionSummary, setDetectionSummary] = useState<{
@@ -697,6 +698,7 @@ export default function App() {
 
   async function createMission(event: FormEvent) {
     event.preventDefault();
+    if (uploadController.current) return;
     if (!files.length) {
       setError("Selecciona al menos una imagen RGB.");
       return;
@@ -705,6 +707,8 @@ export default function App() {
       setError("Selecciona la faena a la que pertenece la misión.");
       return;
     }
+    const controller = new AbortController();
+    uploadController.current = controller;
     setBusy("upload");
     setError("");
     const startedAt = performance.now();
@@ -717,7 +721,7 @@ export default function App() {
           fraction,
           remaining: fraction > 0 && fraction < 1 ? elapsedSeconds / fraction * (1 - fraction) : null,
         });
-      });
+      }, controller.signal);
       if (window.location.pathname === NEW_MISSION_PATH) {
         setMission(created);
         navigate(`/misiones/${encodeURIComponent(created.id)}`, true);
@@ -728,6 +732,7 @@ export default function App() {
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "No fue posible cargar la misión.");
     } finally {
+      uploadController.current = null;
       setUploadProgress(null);
       setBusy(null);
     }
@@ -1402,6 +1407,13 @@ export default function App() {
               <ProgressBar label="Datos enviados a la plataforma" fraction={uploadProgress?.fraction ?? 0} />
               {uploadProgress?.remaining != null && (
                 <small>Quedan aprox. {formatDuration(uploadProgress.remaining * 1000)}</small>
+              )}
+              {uploadProgress?.fraction !== 1 && (
+                <div>
+                  <button type="button" className="button" onClick={() => uploadController.current?.abort()}>
+                    Cancelar subida
+                  </button>
+                </div>
               )}
             </section>
           )}

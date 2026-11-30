@@ -34,8 +34,7 @@ from app.services.jade import JadeUnavailable, MissionAlreadyRunning, jade
 from app.services.metadata import extract_gps
 from app.services.report import build_report
 from app.services.storage import (
-    IMAGE_FORMATS, MAX_IMAGE_BYTES, MAX_IMAGE_PIXELS, MAX_IMAGE_SIDE,
-    MAX_UPLOAD_FILES, AnalysisStorageError, mission_directory, original_key, read_analysis,
+    ALLOWED_CONTENT_TYPES, AnalysisStorageError, mission_directory, original_key, read_analysis,
     save_upload, store_analysis, store_object, store_original, use_original,
 )
 
@@ -156,21 +155,6 @@ def target_faena_id(session: Session, cuenta: Usuario, faena_id: str | None) -> 
     return faena_id
 
 
-def inspect_image(target: Path, upload: UploadFile) -> tuple[int, int, float | None, float | None]:
-    try:
-        with Image.open(target, formats=list(IMAGE_FORMATS.values())) as image:
-            width, height = image.size
-            if max(width, height) > MAX_IMAGE_SIDE or width * height > MAX_IMAGE_PIXELS:
-                raise HTTPException(422, detail=f"La imagen {upload.filename} supera las dimensiones permitidas.")
-            if image.format != IMAGE_FORMATS[upload.content_type]:
-                raise HTTPException(415, detail=f"El formato de {upload.filename} no coincide con su tipo declarado.")
-            latitude, longitude = extract_gps(image)
-            image.load()
-            return width, height, latitude, longitude
-    except (OSError, ValueError, SyntaxError, ZeroDivisionError, Image.DecompressionBombError) as error:
-        raise HTTPException(422, detail=f"Imagen inválida: {upload.filename}") from error
-
-
 @router.post("", response_model=MissionRead, status_code=status.HTTP_201_CREATED)
 async def create_mission(
     cuenta: CurrentFaena,
@@ -182,12 +166,7 @@ async def create_mission(
 ) -> MissionRead:
     if not files:
         raise HTTPException(status_code=400, detail="Upload at least one image")
-    if len(files) > MAX_UPLOAD_FILES:
-        raise HTTPException(413, detail=f"Se permiten hasta {MAX_UPLOAD_FILES} imágenes por misión.")
-    for file in files:
-        if file.size is not None and file.size > MAX_IMAGE_BYTES:
-            raise HTTPException(413, detail=f"La imagen {file.filename} supera los 32 MiB permitidos.")
-    invalid = [file.filename for file in files if file.content_type not in IMAGE_FORMATS]
+    invalid = [file.filename for file in files if file.content_type not in ALLOWED_CONTENT_TYPES]
     if invalid:
         raise HTTPException(status_code=415, detail=f"Unsupported files: {', '.join(str(item) for item in invalid)}")
 
@@ -197,10 +176,13 @@ async def create_mission(
     try:
         session.flush()
         for upload in files:
-            target = await run_in_threadpool(save_upload, mission.id_mision, upload)
-            # Libera la copia temporal del multipart antes de guardar más fotos.
-            await upload.close()
-            width, height, latitude, longitude = await run_in_threadpool(inspect_image, target, upload)
+            target = await save_upload(mission.id_mision, upload)
+            try:
+                with Image.open(target) as image:
+                    width, height = image.size
+                    latitude, longitude = extract_gps(image)
+            except (OSError, ValueError, Image.DecompressionBombError) as error:
+                raise HTTPException(status_code=422, detail=f"Invalid image: {upload.filename}") from error
             record = Imagen(
                 id_mision=mission.id_mision,
                 nombre_archivo=upload.filename or target.name,
@@ -224,6 +206,8 @@ async def create_mission(
         if isinstance(error, HTTPException):
             raise
         raise HTTPException(503, detail="No se pudieron guardar las imágenes originales.") from error
+    if settings.detector_mode == "remote" and settings.jade_instance_id:
+        jade.request_start(automatic=True)
     return serialize_mission(session, mission)
 
 

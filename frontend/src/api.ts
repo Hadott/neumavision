@@ -139,13 +139,14 @@ export const api = {
   getMission: (id: string) => request<Mission>(`/missions/${id}`),
 
   createMission: (name: string, segment: string, files: File[], faenaId: string | undefined,
-    onUpload: (loaded: number, total: number) => void) => {
+    onUpload: (loaded: number, total: number) => void, signal: AbortSignal) => {
     const body = new FormData();
     body.append("name", name);
     body.append("segment", segment);
     if (faenaId) body.append("faena_id", faenaId);
     files.forEach((file) => body.append("files", file));
     return new Promise<Mission>((resolve, reject) => {
+      signal.throwIfAborted();
       const xhr = new XMLHttpRequest();
       xhr.open("POST", `${API_URL}/missions`);
       xhr.responseType = "json";
@@ -167,10 +168,13 @@ export const api = {
         const detail = xhr.response?.detail;
         reject(new Error(typeof detail === "string" ? detail : `No fue posible cargar la misión (HTTP ${xhr.status}).`));
       };
-      xhr.onerror = () => reject(new Error(uploadComplete
-        ? "Se enviaron las imágenes, pero se perdió la conexión mientras se esperaba la respuesta. Revisa si la misión aparece en el historial antes de volver a cargarla."
-        : "Se perdió la conexión antes de terminar de enviar las imágenes."
-      ));
+      xhr.onerror = () => reject(new Error("Se perdió la conexión durante la carga de imágenes."));
+      const cancelUpload = () => {
+        if (!uploadComplete) xhr.abort();
+      };
+      xhr.onabort = () => reject(new Error("Subida cancelada. Las imágenes siguen seleccionadas."));
+      xhr.onloadend = () => signal.removeEventListener("abort", cancelUpload);
+      signal.addEventListener("abort", cancelUpload, { once: true });
       xhr.send(body);
     });
   },

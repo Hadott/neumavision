@@ -58,8 +58,6 @@ Cuando Nina administra Jade, usa un solo proceso de backend con un worker. El pr
 
 Desde `frontend/`, ejecuta `npm ci` y `npm run build`. Publica el contenido de `dist/` en el servidor web. Configura el fallback a `index.html` para las rutas de la interfaz y envía `/api` al backend conservando el prefijo.
 
-La API admite hasta 300 imágenes de 32 MiB cada una por misión. Si el proxy limita el cuerpo HTTP, su configuración debe contemplar el tamaño de los lotes esperados y el espacio adicional del formulario multipart.
-
 La solicitud de detección espera el procesamiento de toda la misión. Ajusta el tiempo de espera del proxy para cubrir el arranque en frío de Jade y el análisis de todas las fotos. [Compilación del frontend](frontend.md#desarrollo-y-compilación)
 
 ## Verificación y operación

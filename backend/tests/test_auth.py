@@ -152,68 +152,27 @@ def test_image_requires_bearer_header_and_matching_faena(
     assert client.get(f"{MISSIONS}/m-norte/images/missing", headers=headers).status_code == 404
 
 
-def test_mission_upload_validates_entire_batch(
+def test_creating_mission_requests_automatic_jade_start(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from io import BytesIO
-
-    from PIL import Image
+    from unittest.mock import Mock
 
     from app.api import missions
 
-    def png(width: int, height: int) -> bytes:
-        with BytesIO() as buffer:
-            Image.new("RGB", (width, height)).save(buffer, format="PNG")
-            return buffer.getvalue()
-
-    photo = png(4, 4)
-    valid = ("files", ("camino.png", photo, "image/png"))
+    start = Mock()
+    monkeypatch.setattr(missions.jade, "request_start", start)
+    monkeypatch.setattr(settings, "detector_mode", "remote")
+    monkeypatch.setattr(settings, "jade_instance_id", "i-0123456789abcdef0")
     monkeypatch.setattr(settings, "upload_dir", tmp_path / "uploads")
     monkeypatch.setattr(settings, "analysis_s3_bucket", "")
-    monkeypatch.setattr(missions, "MAX_UPLOAD_FILES", 2)
-    monkeypatch.setattr(missions, "MAX_IMAGE_BYTES", 128)
-    monkeypatch.setattr(missions, "MAX_IMAGE_SIDE", 8)
-    monkeypatch.setattr(missions, "MAX_IMAGE_PIXELS", 32)
+
     _, headers = login(client, "admin@example.test", "admin-password")
+    form = {"name": "Misión con arranque", "faena_id": "norte"}
+    invalid = client.post(MISSIONS, data=form, files={"files": ("foto.png", b"invalid", "image/png")}, headers=headers)
+    assert invalid.status_code == 422
+    start.assert_not_called()
 
-    def upload(files):
-        return client.post(MISSIONS, data={"name": "Carga de prueba", "faena_id": "norte"},
-                           files=files, headers=headers)
-
-    assert upload([valid, valid, valid]).status_code == 413
-    assert upload([("files", ("grande.png", b"x" * 129, "image/png"))]).status_code == 413
-    assert upload([("files", ("ancha.png", png(9, 1), "image/png"))]).status_code == 422
-    assert upload([("files", ("pixeles.png", png(6, 6), "image/png"))]).status_code == 422
-    assert upload([("files", ("truncada.png", photo[:-22], "image/png"))]).status_code == 422
-    assert upload([("files", ("distinta.jpg", photo, "image/jpeg"))]).status_code == 415
-    assert not list(settings.upload_dir.iterdir())
-    assert len(client.get(MISSIONS, headers=headers).json()) == 2
-
-    created = upload([valid])
+    photo = (tmp_path / "camino.png").read_bytes()
+    created = client.post(MISSIONS, data=form, files={"files": ("foto.png", photo, "image/png")}, headers=headers)
     assert created.status_code == 201
-    image = created.json()["images"][0]
-    assert (image["width"], image["height"]) == (4, 4)
-
-
-def test_mission_accepts_300_images(
-    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from io import BytesIO
-
-    from PIL import Image
-
-    monkeypatch.setattr(settings, "upload_dir", tmp_path / "uploads")
-    monkeypatch.setattr(settings, "analysis_s3_bucket", "")
-    _, headers = login(client, "admin@example.test", "admin-password")
-    with BytesIO() as buffer:
-        Image.new("RGB", (4, 4)).save(buffer, format="PNG")
-        photo = buffer.getvalue()
-
-    form = {"name": "Misión de 300 imágenes", "faena_id": "norte"}
-    files = [("files", (f"camino-{index}.png", photo, "image/png")) for index in range(300)]
-    response = client.post(MISSIONS, data=form, files=files + files[:1], headers=headers)
-    assert response.status_code == 413
-
-    response = client.post(MISSIONS, data=form, files=files, headers=headers)
-    assert response.status_code == 201
-    assert len(response.json()["images"]) == 300
+    start.assert_called_once_with(automatic=True)

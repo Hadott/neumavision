@@ -303,3 +303,17 @@ def test_stop_reports_aws_errors(manager, monkeypatch):
     response = TestClient(main.app).post(f"{settings.api_prefix}/inference/stop")
 
     assert response.status_code == 503
+
+
+def test_mission_can_start_while_jade_is_warming_automatically(manager, monkeypatch):
+    manager.manual_start_phase = "starting"
+    manager.automatic_start = True
+    wait = Mock()
+    monkeypatch.setattr(manager, "wait_until_ready", wait)
+
+    with manager.mission("new-mission"):
+        assert manager.ready
+        assert "new-mission" in manager.missions
+
+    wait.assert_called_once_with()
+    assert not manager.missions

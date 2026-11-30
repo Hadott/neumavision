@@ -41,6 +41,7 @@ class Jade:
         self.missions: set[str] = set()
         self.stop_requested = False
         self.ready = False
+        self.automatic_start = False
         self.manual_start_phase: str | None = None
         self.manual_start_error: str | None = None
         self.idle_since: float | None = None
@@ -182,10 +183,11 @@ class Jade:
             self.idle_since = None
             return True
 
-    def request_start(self) -> None:
+    def request_start(self, *, automatic: bool = False) -> None:
         with self.lock:
             if self.manual_start_phase or self.missions:
                 return
+            self.automatic_start = automatic
             self.manual_start_phase = "starting"
             self.manual_start_error = None
             Thread(target=self._manual_start, name="jade-start", daemon=True).start()
@@ -194,7 +196,7 @@ class Jade:
         error_message = None
         try:
             with self.start_lock:
-                self.wait_until_ready(manual=True)
+                self.wait_until_ready(manual=not self.automatic_start)
         except JadeUnavailable as error:
             error_message = str(error)
         except (BotoCoreError, ClientError, IndexError, KeyError):
@@ -204,6 +206,7 @@ class Jade:
             with self.lock:
                 self.manual_start_error = error_message
                 self.manual_start_phase = None
+                self.automatic_start = False
                 self.idle_since = monotonic()
 
     def wait_until_ready(self, *, manual: bool = False) -> None:
@@ -253,7 +256,7 @@ class Jade:
     @contextmanager
     def mission(self, mission_id: str):
         with self.lock:
-            if self.manual_start_phase:
+            if self.manual_start_phase and not self.automatic_start:
                 raise JadeUnavailable("Jade está encendiéndose. Espera a que la inferencia esté lista.")
             if mission_id in self.missions:
                 raise MissionAlreadyRunning("La misión ya se está procesando.")
