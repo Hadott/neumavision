@@ -1,10 +1,10 @@
 # 3. Documentación del backend
 
-El backend de NeumaDiesel Vision expone la API REST de inspección de caminos mineros. Autentica operadores y administradores, recibe misiones con fotografías, coordina la inferencia, registra resultados y entrega hallazgos e informes PDF. En modo remoto, el backend se ejecuta en Nina y envía las imágenes al servicio de inferencia de Jade.
+El backend de NeumaVision recibe las fotos de cada misión, las envía al detector y guarda los hallazgos para su revisión. También gestiona las cuentas y genera los informes PDF. En el despliegue remoto, la API corre en Nina(EC2 Plataforma) y el detector en Jade(EC2 GPU).
 
 ## Aplicación FastAPI
 
-FastAPI registra las rutas de autenticación, misiones y tablero bajo `/api/v1` de forma predeterminada. Pydantic define y valida los contratos HTTP. SQLModel y SQLAlchemy manejan las sesiones de PostgreSQL mediante psycopg. La documentación interactiva está en `/docs` y el esquema en `/openapi.json`.
+Las rutas de la API usan el prefijo `/api/v1` por defecto. FastAPI publica la documentación interactiva en `/docs` y el esquema en `/openapi.json`. Pydantic valida las solicitudes y respuestas. El acceso a PostgreSQL usa SQLModel, SQLAlchemy y psycopg.
 
 El arranque crea el directorio de carga. Alembic inicializa y actualiza el esquema mediante `alembic upgrade head`. En una base nueva, crea el primer administrador con `python -m app.cuentas crear --nombre "Administrador" --correo admin@empresa.cl --admin`. Cuando Jade está configurada en modo remoto, FastAPI también inicia su monitor de inactividad. [Arranque de la aplicación](../backend/app/main.py) · [Acceso a datos](../backend/app/database.py) · [Administración de cuentas por consola](../backend/app/cuentas.py)
 
@@ -24,17 +24,21 @@ El arranque crea el directorio de carga. Alembic inicializa y actualiza el esque
 
 ## Autenticación y permisos
 
-Cada operador tiene una cuenta personal asignada a una faena. El login normaliza el correo y verifica la contraseña con Argon2 mediante pwdlib. La respuesta contiene `token` y `cuenta`, con `id`, `nombre`, `correo` y `rol`. El token usa una firma HMAC-SHA256 sobre una carga con el identificador y el vencimiento. La duración predeterminada es de 12 horas. El cliente usa `Authorization: Bearer <token>`; la dependencia de autenticación también admite `?token=` para solicitudes de imágenes iniciadas por el navegador.
+Cada operador tiene una cuenta personal asignada a una faena. El login normaliza el correo y verifica la contraseña con Argon2 mediante pwdlib. La respuesta contiene `token` y `cuenta`, con `id`, `nombre`, `correo` y `rol`. El token usa una firma HMAC-SHA256 sobre una carga con el identificador y el vencimiento. La duración predeterminada es de 12 horas. Las solicitudes llevan `Authorization: Bearer <token>`. El backend también acepta `?token=` para que el navegador pueda cargar las imágenes.
 
 El rol `operador` accede a las misiones y hallazgos de la faena asignada. El backend consulta esa asignación en la base de datos al validar el token. El rol `admin` puede acceder a las misiones de todas las faenas, filtrar por faena y asignar una faena existente al crear una misión. Las operaciones sobre imágenes y detecciones verifican además que el recurso pertenece a la misión solicitada. Una misión inaccesible para un operador devuelve `404`. [Autenticación](../backend/app/services/auth.py) · [Autorización de misiones](../backend/app/api/missions.py)
 
 En **Administración → Cuentas y accesos**, el formulario **Crear faena** pide el nombre y **Crear usuario** pide el nombre, el correo, la contraseña inicial y el rol. Los operadores requieren una faena. Los administradores globales pueden acceder a todas. La revisión Alembic `20261125_0012` traslada los administradores y operadores a `usuario` conservando sus identificadores y hashes, y retira las credenciales de `faena`.
 
+## Base de datos
+
+PostgreSQL guarda los metadatos de las misiones y los resultados. El diagrama, las restricciones y el historial de Alembic están en el [documento de base de datos](base-de-datos.md).
+
 ## Flujo de una misión
 
 1. **Carga.** `POST /missions` crea la misión y registra las imágenes de un formulario multipart. Acepta JPEG, PNG y WebP. Pillow obtiene dimensiones y el backend extrae latitud y longitud cuando hay GPS en EXIF. La misión empieza en `uploaded` y las imágenes en `pending`. Si está configurado el bucket, los originales se almacenan en S3 y se eliminan las copias locales de la carga.
 2. **Inferencia.** `POST /missions/{mission_id}/detect` procesa las imágenes una por una dentro de la solicitud HTTP. Con Jade administrada, el backend arranca la instancia si hace falta y espera a que el servicio esté listo. El cliente puede consultar el progreso en paralelo. Las fases son `starting`, `processing` y `saving`. El progreso se mantiene en memoria del proceso y la consulta devuelve `null` cuando no hay una ejecución activa.
-3. **Persistencia.** Tras procesar todas las imágenes, el backend reemplaza las detecciones anteriores en una transacción, marca las imágenes como `completed` y pasa la misión a `review`. Reprocesar una misión reemplaza también las detecciones que ya tenían revisión o reparación registrada. Una respuesta válida sin detecciones puede completar el procesamiento.
+3. **Persistencia.** Al terminar, el backend guarda las detecciones en una transacción, marca las imágenes como `completed` y deja la misión en `review`. El análisis puede terminar aunque el detector devuelva cero hallazgos. Si se vuelve a procesar la misión, se reemplazan las detecciones anteriores, incluidas las que ya tenían una revisión o reparación registrada.
 4. **Revisión.** Cada detección admite `pending`, `confirmed` o `rejected`. La reparación es independiente y admite `pending` o `repaired`. Al pasar a `repaired`, se registra la fecha. Al volver a `pending`, se limpia. La criticidad manual de la imagen admite `critico`, `moderado`, `optimo` o `null`. Asignar un valor confirma las detecciones pendientes de esa imagen.
 5. **Informe.** La descarga genera un PDF con las imágenes que contienen al menos un hallazgo de pista sin rechazo. Las detecciones fuera de pista pueden aparecer como contexto visual. Con S3 configurado, se reemplaza el PDF de la misión y se actualiza su registro en PostgreSQL. La respuesta es `application/pdf` con descarga adjunta. [Flujo de misiones](../backend/app/api/missions.py) · [Contratos de respuesta](../backend/app/schemas.py)
 
@@ -59,7 +63,7 @@ En modo remoto con `JADE_INSTANCE_ID`, Nina comprueba cada 15 segundos si Jade p
 
 ## Endpoints
 
-Las tablas muestran rutas relativas a `/api/v1`. `GET /health` y `POST /auth/login` son públicos. Las demás rutas requieren una cuenta autenticada. Las operaciones marcadas como **Admin** requieren ese rol.
+Agrega `/api/v1` delante de cada ruta si usas el prefijo por defecto. `GET /health` y `POST /auth/login` son públicos. Para las demás rutas necesitas una sesión. Las filas con **Admin** requieren una cuenta administradora.
 
 ### Cuentas
 
@@ -102,6 +106,7 @@ Las tablas muestran rutas relativas a `/api/v1`. `GET /health` y `POST /auth/log
 | `GET /health` | — | `200` con el modo de detector y el motor de base de datos declarado. |
 | `GET /inference/health` | — | `200` con estado de inferencia, umbral de apagado si aplica y error de arranque manual si existe. |
 | `POST /inference/start` | **Admin**. | `202` con `{"status":"accepted"}`. |
+| `POST /inference/stop` | **Admin**. Jade administrada. | `202` con estado `stopping` o `already_stopped`. Devuelve `409` si hay trabajos activos o un arranque en curso. |
 | `PUT /inference/auto-shutdown` | **Admin**. JSON con `enabled` booleano e `idle_timeout_seconds` opcional entre 1 y 86.400. | `200` con el umbral efectivo en segundos. Cero representa desactivado. |
 | `GET /inference/instance` | **Admin**. | `200` con tipo de instancia, región, zona y especificaciones disponibles. |
 
@@ -136,6 +141,10 @@ La aplicación lee las variables de entorno y el archivo local ignorado `backend
 | `DETECTOR_MODE`, `YOLO_MODEL_PATH` | Selección de adaptador y ruta al modelo del modo `yolo`. |
 | `INFERENCE_URL`, `INFERENCE_TOKEN`, `INFERENCE_TIMEOUT` | URL, token del servicio remoto y timeout HTTP de inferencia. El valor predeterminado del timeout es 300 segundos. |
 | `JADE_INSTANCE_ID`, `JADE_REGION`, `JADE_START_TIMEOUT`, `JADE_IDLE_TIMEOUT_SECONDS` | Instancia, región, tiempo de espera de arranque y umbral de apagado. |
+| `ROCK_MODEL_PATH`, `ROAD_MODEL_PATH` | Pesos de los modelos de rocas y segmentación de pista en modo `neumavision`. |
+| `ROCK_CONFIDENCE`, `ROAD_CONFIDENCE`, `ROAD_MARGIN`, `TILE_WIDTH`, `TILE_HEIGHT` | Umbrales de confianza, margen de pista y dimensiones de los recortes del análisis local. |
 | `DEFAULT_GSD_CM_PX` | Escala en centímetros por píxel para el cálculo de ancho cuando se configura. |
+
+Antes de ejecutar migraciones en RDS de desarrollo, verifica que `DATABASE_URL` apunta a `neumavisiondb` y que `SELECT current_database()` devuelve ese mismo nombre.
 
 Desde `backend/`, con el entorno de Python y la configuración local listos, el punto de entrada es `uvicorn app.main:app --reload`.

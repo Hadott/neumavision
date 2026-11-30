@@ -1,130 +1,96 @@
-# NeumaDiesel Vision Platform
+# NeumaDiesel Vision
 
-Plataforma desacoplada para inspeccionar caminos mineros mediante imágenes RGB capturadas con dron. Detecta baches, piedras y desprendimientos de roca que pueden dañar los neumáticos de camiones CAEX, registra evidencias, extrae su ubicación aproximada y genera informes PDF.
+NeumaDiesel Vision sirve para inspeccionar caminos mineros con fotos de dron. Las imágenes se cargan por misión y el detector busca rocas sobre la pista. El operador puede revisar los hallazgos, verlos en el mapa si la foto tiene coordenadas GPS y descargar un informe PDF. Cada operador trabaja con las misiones de su faena.
 
-## Arquitectura
+## Tecnologías
 
-- `backend/`: FastAPI + SQLModel en Python.
-- `frontend/`: React + TypeScript + Vite.
-- Base de datos: PostgreSQL en Amazon RDS mediante `DATABASE_URL`.
-- Detector inicial: adaptador simulado. La clase `YoloDetector` queda preparada para integrar un modelo de Ultralytics.
-- Informes: PDF generado en el backend con ReportLab.
-- Geolocalización: lectura automática de coordenadas GPS desde EXIF.
-- Mapa: visualización interactiva de hallazgos con React Leaflet y OpenStreetMap.
+| Parte | Herramientas |
+| --- | --- |
+| Interfaz | React, TypeScript, Vite y React Leaflet |
+| API | Python, FastAPI y SQLModel |
+| Base de datos | PostgreSQL y Alembic para las migraciones. En AWS se usa Amazon RDS. |
+| Archivos | Almacenamiento local en desarrollo y Amazon S3 cuando se configura el bucket |
+| Inferencia | Servicio independiente en Amazon EC2 para el despliegue remoto. El backend también admite un detector simulado para desarrollo. |
 
-## Inicio manual
+## Requisitos
 
-### Backend
+- Python 3.12, la versión que usa el contenedor del backend.
+- Node.js y npm para el frontend.
+- Una base PostgreSQL accesible y un usuario con permisos para aplicar las migraciones.
+
+Con el detector simulado puedes probar el flujo en local con PostgreSQL y el directorio de carga del backend.
+
+## Inicio rápido
+
+### 1. Instala el backend
+
+Desde la raíz del repositorio, en Linux o macOS:
 
 ```bash
 cd backend
-python -m venv .venv
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
 ```
 
-Windows PowerShell:
+En Windows, desde PowerShell:
 
 ```powershell
-.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-# Create backend\.env locally and configure DATABASE_URL as described below.
-uvicorn app.main:app --reload
+cd backend
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
 ```
 
-Linux o macOS:
+### 2. Configura PostgreSQL y la primera cuenta
+
+Crea o ajusta `backend/.env` con los datos de tu base. Si el archivo ya existe, conserva sus valores y cambia solo los que necesites. Los valores de abajo son de referencia. Usa una clave de firma privada de al menos 32 caracteres.
+
+```dotenv
+DATABASE_URL=postgresql+psycopg://usuario:clave@localhost:5432/neumavisiondb
+SECRET_KEY=una-clave-privada-de-al-menos-32-caracteres
+DETECTOR_MODE=mock
+```
+
+Si usas el RDS de desarrollo, revisa que la URL seleccione `neumavisiondb` y confirma con `SELECT current_database()` que estás en esa base antes de migrar.
+
+Desde `backend/`, con el entorno virtual activo, aplica las migraciones:
 
 ```bash
-source .venv/bin/activate
-pip install -r requirements.txt
-# Create backend/.env locally and configure DATABASE_URL as described below.
 alembic upgrade head
-uvicorn app.main:app --reload
 ```
 
-### Frontend
+Si la base es nueva, crea el primer administrador. El comando pide la contraseña en la terminal.
+
+```bash
+python -m app.cuentas crear --nombre "Administrador" --correo admin@empresa.cl --admin
+```
+
+### 3. Abre la aplicación
+
+Desde la raíz del repositorio:
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-`npm run dev` también inicia el backend automáticamente (usa `backend/venv` o `backend/.venv`) si no está corriendo. Abre http://localhost:5173: el frontend llama a `/api/v1` y Vite lo redirige al backend, así que no hay que configurar otro puerto.
+Abre [localhost:5173](http://localhost:5173). Vite inicia el backend en el puerto 8000 si aún no está corriendo y redirige las solicitudes a `/api`. Entra con una cuenta existente o con el administrador que acabas de crear. Desde **Cuentas y accesos** puedes crear una faena y asignarle operadores.
 
-Las vistas principales tienen rutas propias: `/historial`, `/dashboard`,
-`/misiones/nueva`, `/misiones/:id` y `/cuentas` para administradores. Si sirves
-el build con un servidor web, configura el fallback a `index.html` para las
-rutas del frontend y mantén `/api` apuntando al backend.
+## Documentación y pruebas
 
-## Conectar YOLO
+- [Arquitectura del sistema](docs/arquitectura.md) para conocer los componentes y cómo se comunican.
+- [Backend](docs/backend.md) para consultar el DER, las rutas y la configuración.
+- [Frontend](docs/frontend.md) para conocer las pantallas, la navegación y los estados de la interfaz.
+- [Base de datos](docs/base-de-datos.md) para consultar el DER y las migraciones.
+- [Infraestructura y despliegue](docs/infraestructura.md) para instalar y operar la plataforma en AWS.
+- [Pipeline de IA](docs/pipeline-ia.md) para conocer los modelos, el procesamiento de las fotos y los resultados.
+- [Casos de uso y requisitos](docs/casos-de-uso.md) para consultar los roles y las reglas de cada operación.
+- [Pruebas y validación](docs/pruebas-y-validacion.md) para consultar los resultados y las métricas pendientes.
+- [Mantenimiento y recuperación](docs/mantenimiento-y-recuperacion.md) para actualizar los servicios y restaurar datos.
+- [Decisiones técnicas y mejoras](docs/decisiones-tecnicas.md) para revisar los límites y el trabajo pendiente.
+- [Servicio de inferencia](inference/README.md) para configurar el procesamiento con los modelos.
+- [API interactiva](http://localhost:8000/docs) con el backend en ejecución.
 
-1. Instala Ultralytics en el backend:
-
-```bash
-pip install ultralytics
-```
-
-2. Copia el modelo a `backend/models/best.pt`.
-3. Configura el archivo `backend/.env`:
-
-```env
-DETECTOR_MODE=yolo
-YOLO_MODEL_PATH=./models/best.pt
-```
-
-La API y el frontend no necesitan cambios porque el detector se reemplaza mediante el adaptador ubicado en `backend/app/services/detector.py`.
-
-## Conectar PostgreSQL
-
-Configura `DATABASE_URL` en `backend/.env`:
-
-```env
-DATABASE_URL=postgresql+psycopg://usuario:clave@host:5432/postgres
-```
-
-El esquema se controla con Alembic. Antes de iniciar el backend manualmente, aplica las migraciones:
-
-```bash
-cd backend
-alembic upgrade head
-```
-
-El endpoint `POST /api/v1/auth/login` inicia sesión. Las cuentas las aprovisiona
-un administrador; no hay registro público ni recuperación por correo.
-
-## Endpoints principales
-
-| Método | Ruta | Función |
-|---|---|---|
-| `GET` | `/api/v1/health` | Verifica API, detector y base de datos |
-| `POST` | `/api/v1/auth/login` | Inicia sesión y entrega un token |
-| `GET` | `/api/v1/auth/me` | Devuelve la cuenta autenticada |
-| `GET` | `/api/v1/auth/faenas` | Lista faenas (solo administrador) |
-| `GET` | `/api/v1/auth/admin/faenas` | Lista faenas y cantidad de misiones (solo administrador) |
-| `POST` | `/api/v1/auth/admin/faenas` | Crea una faena por nombre (solo administrador) |
-| `PATCH` | `/api/v1/auth/admin/faenas/{id}` | Actualiza el nombre (solo administrador) |
-| `GET` | `/api/v1/auth/admin/usuarios` | Lista usuarios (solo administrador) |
-| `POST` | `/api/v1/auth/admin/usuarios` | Crea un usuario y asigna la faena de operadores (solo administrador) |
-| `PUT` | `/api/v1/auth/admin/usuarios/{id}/password` | Restablece contraseña (solo administrador) |
-| `POST` | `/api/v1/missions` | Crea una misión y sube imágenes |
-| `POST` | `/api/v1/missions/demo` | Genera imágenes demo |
-| `POST` | `/api/v1/missions/{id}/detect` | Ejecuta el detector configurado |
-| `GET` | `/api/v1/missions/{id}` | Obtiene imágenes y hallazgos |
-| `PATCH` | `/api/v1/missions/{id}/detections/{id}` | Confirma o descarta un hallazgo |
-| `GET` | `/api/v1/missions/{id}/report` | Descarga el informe PDF |
-
-El restablecimiento administrativo requiere un token Bearer de administrador y
-una contraseña de al menos 8 caracteres. No existe un endpoint público de
-restablecimiento; usa HTTPS fuera del entorno local. Envía
-`PUT /api/v1/auth/admin/usuarios/{id}/password` con el cuerpo
-`{"contrasena":"nueva-clave"}`.
-
-En **Cuentas y accesos**, el administrador crea faenas por nombre y da de alta usuarios con correo y contraseña. Los operadores requieren una faena y los administradores globales tienen acceso a todas. En una base nueva, crea el primer administrador después de migrar mediante `python -m app.cuentas crear --nombre "Administrador" --correo admin@empresa.cl --admin`.
-
-## Pruebas
-
-```bash
-cd backend
-pytest -q
-```
-
-# neumavision
+Para correr las pruebas del backend, ejecuta `python -m pytest -q` desde `backend/` con el entorno virtual activo.
