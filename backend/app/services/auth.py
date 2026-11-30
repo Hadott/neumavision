@@ -11,7 +11,7 @@ import json
 import time
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Query, Request, status
+from fastapi import Depends, HTTPException, Request, status
 from sqlmodel import Session
 
 from app.config import settings
@@ -57,12 +57,11 @@ def read_token(token: str) -> str | None:
 
 def get_current_faena(
     request: Request,
-    token: str | None = Query(default=None, include_in_schema=False),
     session: Session = Depends(get_session),
 ) -> Usuario:
-    """Resuelve la cuenta y su asignación vigente; las imágenes también admiten un token en la URL."""
+    """Resuelve la cuenta y su asignación vigente desde la cabecera Bearer."""
     header = request.headers.get("Authorization", "")
-    raw = header[7:] if header.lower().startswith("bearer ") else token
+    raw = header[7:] if header.lower().startswith("bearer ") else ""
     account_id = read_token(raw) if raw else None
     usuario = session.get(Usuario, account_id) if account_id else None
     if usuario is not None and usuario.hash_contrasena and (is_admin(usuario) or usuario.id_faena):

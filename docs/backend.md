@@ -24,7 +24,7 @@ El arranque crea el directorio de carga. Alembic inicializa y actualiza el esque
 
 ## Autenticación y permisos
 
-Cada operador tiene una cuenta personal asignada a una faena. El login normaliza el correo y verifica la contraseña con Argon2 mediante pwdlib. La respuesta contiene `token` y `cuenta`, con `id`, `nombre`, `correo` y `rol`. El token usa una firma HMAC-SHA256 sobre una carga con el identificador y el vencimiento. La duración predeterminada es de 12 horas. Las solicitudes llevan `Authorization: Bearer <token>`. El backend también acepta `?token=` para que el navegador pueda cargar las imágenes.
+Cada operador tiene una cuenta personal asignada a una faena. El login normaliza el correo y verifica la contraseña con Argon2 mediante pwdlib. La respuesta contiene `token` y `cuenta`, con `id`, `nombre`, `correo` y `rol`. El token usa una firma HMAC-SHA256 sobre una carga con el identificador y el vencimiento. La duración predeterminada es de 12 horas. Las solicitudes llevan `Authorization: Bearer <token>`. El frontend también usa esa cabecera para descargar las imágenes y las muestra mediante URLs locales de tipo Blob.
 
 El rol `operador` accede a las misiones y hallazgos de la faena asignada. El backend consulta esa asignación en la base de datos al validar el token. El rol `admin` puede acceder a las misiones de todas las faenas, filtrar por faena y asignar una faena existente al crear una misión. Las operaciones sobre imágenes y detecciones verifican además que el recurso pertenece a la misión solicitada. Una misión inaccesible para un operador devuelve `404`. [Autenticación](../backend/app/services/auth.py) · [Autorización de misiones](../backend/app/api/missions.py)
 
@@ -36,11 +36,13 @@ PostgreSQL guarda los metadatos de las misiones y los resultados. El diagrama, l
 
 ## Flujo de una misión
 
-1. **Carga.** `POST /missions` crea la misión y registra las imágenes de un formulario multipart. Acepta JPEG, PNG y WebP. Pillow obtiene dimensiones y el backend extrae latitud y longitud cuando hay GPS en EXIF. La misión empieza en `uploaded` y las imágenes en `pending`. Si está configurado el bucket, los originales se almacenan en S3 y se eliminan las copias locales de la carga.
+1. **Carga.** `POST /missions` crea la misión y registra las imágenes de un formulario multipart. Acepta hasta 300 imágenes JPEG, PNG o WebP, con un máximo de 32 MiB por archivo. La API escribe los archivos en bloques de 1 MiB y valida que el formato real coincida con el tipo declarado. Pillow comprueba que la imagen se pueda decodificar y que tenga como máximo 10 000 píxeles por lado y 50 megapíxeles. El backend extrae latitud y longitud cuando hay GPS en EXIF. La misión empieza en `uploaded` y las imágenes en `pending`. Si está configurado el bucket, los originales se almacenan en S3 y se eliminan las copias locales de la carga.
 2. **Inferencia.** `POST /missions/{mission_id}/detect` procesa las imágenes una por una dentro de la solicitud HTTP. Con Jade administrada, el backend arranca la instancia si hace falta y espera a que el servicio esté listo. El cliente puede consultar el progreso en paralelo. Las fases son `starting`, `processing` y `saving`. El progreso se mantiene en memoria del proceso y la consulta devuelve `null` cuando no hay una ejecución activa.
-3. **Persistencia.** Al terminar, el backend guarda las detecciones en una transacción, marca las imágenes como `completed` y deja la misión en `review`. El análisis puede terminar aunque el detector devuelva cero hallazgos. Si se vuelve a procesar la misión, se reemplazan las detecciones anteriores, incluidas las que ya tenían una revisión o reparación registrada.
+3. **Persistencia.** Al terminar, el backend guarda las detecciones en una transacción, marca las imágenes como `completed` y deja la misión en `review`. El análisis puede terminar aunque el detector devuelva cero hallazgos. El reprocesamiento reemplaza las detecciones pendientes. Si existe una revisión o reparación registrada, la API devuelve `409` antes de ejecutar el detector y conserva los hallazgos.
 4. **Revisión.** Cada detección admite `pending`, `confirmed` o `rejected`. La reparación es independiente y admite `pending` o `repaired`. Al pasar a `repaired`, se registra la fecha. Al volver a `pending`, se limpia. La criticidad manual de la imagen admite `critico`, `moderado`, `optimo` o `null`. Asignar un valor confirma las detecciones pendientes de esa imagen.
 5. **Informe.** La descarga genera un PDF con las imágenes que contienen al menos un hallazgo de pista sin rechazo. Las detecciones fuera de pista pueden aparecer como contexto visual. Con S3 configurado, se reemplaza el PDF de la misión y se actualiza su registro en PostgreSQL. La respuesta es `application/pdf` con descarga adjunta. [Flujo de misiones](../backend/app/api/missions.py) · [Contratos de respuesta](../backend/app/schemas.py)
+
+Los límites de carga se aplican después de que FastAPI interpreta el formulario multipart. El límite de bytes de la solicitud en el servidor web se configura en el despliegue.
 
 ### Integración con el detector
 
@@ -120,9 +122,10 @@ Agrega `/api/v1` delante de cada ruta si usas el prefijo por defecto. `GET /heal
 | `401` | Credenciales incorrectas o sesión inválida o vencida. |
 | `403` | Operación reservada a un administrador. |
 | `404` | Recurso inexistente o fuera del alcance de la cuenta. También aplica a archivos locales ausentes. |
-| `409` | Misión ya en proceso, correo duplicado o administración de Jade sin configurar. |
-| `415` | Tipo de contenido de imagen no admitido. |
-| `422` | Datos inválidos, archivo que Pillow no puede abrir o solicitud de detección para una misión sin imágenes. |
+| `409` | Misión ya en proceso o con revisiones o reparaciones registradas, correo duplicado o administración de Jade sin configurar. |
+| `413` | Cantidad máxima de imágenes o tamaño máximo por archivo excedido. |
+| `415` | Tipo de contenido no admitido o distinto del formato real. |
+| `422` | Datos inválidos, imagen inválida o fuera de los límites de dimensiones o solicitud de detección para una misión sin imágenes. |
 | `502` | Error del detector durante el procesamiento o al consultar los datos de instancia de Jade. |
 | `503` | Jade no disponible, fallo de almacenamiento o fallo de persistencia capturado por la operación. |
 

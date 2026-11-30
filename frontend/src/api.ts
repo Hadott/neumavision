@@ -153,7 +153,11 @@ export const api = {
       xhr.upload.onprogress = (event) => {
         if (event.lengthComputable) onUpload(event.loaded, event.total);
       };
-      xhr.upload.onload = () => onUpload(1, 1);
+      let uploadComplete = false;
+      xhr.upload.onload = () => {
+        uploadComplete = true;
+        onUpload(1, 1);
+      };
       xhr.onload = () => {
         if (xhr.status >= 200 && xhr.status < 300 && xhr.response) {
           resolve(xhr.response as Mission);
@@ -163,7 +167,10 @@ export const api = {
         const detail = xhr.response?.detail;
         reject(new Error(typeof detail === "string" ? detail : `No fue posible cargar la misión (HTTP ${xhr.status}).`));
       };
-      xhr.onerror = () => reject(new Error("Se perdió la conexión durante la carga de imágenes."));
+      xhr.onerror = () => reject(new Error(uploadComplete
+        ? "Se enviaron las imágenes, pero se perdió la conexión mientras se esperaba la respuesta. Revisa si la misión aparece en el historial antes de volver a cargarla."
+        : "Se perdió la conexión antes de terminar de enviar las imágenes."
+      ));
       xhr.send(body);
     });
   },
@@ -203,10 +210,13 @@ export const api = {
 
   dashboardFindings: (faenaId?: string) => request<DashboardFinding[]>(withFaena("/dashboard/findings", faenaId)),
 
-  // Las imágenes se cargan con <img>, que no envía headers: el token va en la URL.
-  imageUrl: (path: string) => {
+  imageBlob: async (path: string, signal?: AbortSignal) => {
+    const token = currentSession?.token;
     const url = `${API_URL.replace(/\/api\/v1$/, "")}${path}`;
-    return currentSession ? `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(currentSession.token)}` : url;
+    const response = await fetch(url, { headers: authHeaders(), signal, cache: "no-store" });
+    if (response.status === 401 && token && token === currentSession?.token) onUnauthorized?.();
+    if (!response.ok) throw new Error("No se pudo cargar la imagen");
+    return response.blob();
   },
 
   downloadReport: async (missionId: string, view: "ambas" | "segmentacion" | "rocas" = "ambas") => {

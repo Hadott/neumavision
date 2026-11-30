@@ -9,12 +9,17 @@ from uuid import uuid4
 import boto3
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
-from fastapi import UploadFile
+from fastapi import HTTPException, UploadFile
 
 from app.config import settings
 
 
-ALLOWED_CONTENT_TYPES = {"image/jpeg", "image/png", "image/webp"}
+IMAGE_FORMATS = {"image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WEBP"}
+MAX_UPLOAD_FILES = 300
+MAX_IMAGE_BYTES = 32 * 1024**2
+MAX_IMAGE_SIDE = 10_000
+MAX_IMAGE_PIXELS = 50_000_000
+UPLOAD_CHUNK_BYTES = 1024**2
 _original_lock = Lock()
 _temporary_originals: dict[Path, int] = {}
 
@@ -24,13 +29,16 @@ def ensure_upload_directory() -> Path:
     return settings.upload_dir
 
 
-async def save_upload(mission_id: str, upload: UploadFile) -> Path:
+def save_upload(mission_id: str, upload: UploadFile) -> Path:
     extension = Path(upload.filename or "image.jpg").suffix.lower() or ".jpg"
-    mission_directory = ensure_upload_directory() / mission_id
-    mission_directory.mkdir(parents=True, exist_ok=True)
-    target = mission_directory / f"{uuid4()}{extension}"
-    content = await upload.read()
-    target.write_bytes(content)
+    target = mission_directory(mission_id) / f"{uuid4()}{extension}"
+    remaining = MAX_IMAGE_BYTES
+    with target.open("wb") as output:
+        while chunk := upload.file.read(UPLOAD_CHUNK_BYTES):
+            remaining -= len(chunk)
+            if remaining < 0:
+                raise HTTPException(413, detail=f"La imagen {upload.filename} supera el tamaño permitido.")
+            output.write(chunk)
     return target
 
 

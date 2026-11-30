@@ -28,6 +28,7 @@ import {
 import { FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, getSession, setSession, setUnauthorizedHandler } from "./api";
+import { AuthenticatedImage, useImageUrl } from "./components/AuthenticatedImage";
 import AdminAccounts from "./AdminAccounts";
 import logoIcon from "./assets/logo-icon-dark.png";
 import DashboardStats from "./DashboardStats";
@@ -90,14 +91,14 @@ const imageViewOptions: { value: ImageView; label: string }[] = [
 
 // Dentro de cada caja se muestra la foto original (sin la mascara azul del ancho de pista):
 // se usa la misma imagen como fondo, escalada y desplazada para que calce con la caja.
-const originalPatch = (item: Detection, image: MissionImage) => {
-  if (!image.road_width_url) return {};
+const originalPatch = (item: Detection, url?: string) => {
+  if (!url) return {};
   const w = Math.max(item.width, 1e-4);
   const h = Math.max(item.height, 1e-4);
   const posX = w < 1 ? (item.x / (1 - w)) * 100 : 0;
   const posY = h < 1 ? (item.y / (1 - h)) * 100 : 0;
   return {
-    backgroundImage: `url("${api.imageUrl(image.image_url)}")`,
+    backgroundImage: `url("${url}")`,
     backgroundSize: `${100 / w}% ${100 / h}%`,
     backgroundPosition: `${posX}% ${posY}%`,
     backgroundRepeat: "no-repeat",
@@ -148,7 +149,7 @@ function RoadWidthCard({ width }: { width: RoadWidth }) {
   );
 }
 
-function LegacyRoadWidthPatch({ image }: { image: MissionImage }) {
+function LegacyRoadWidthPatch({ image, src }: { image: MissionImage; src: string }) {
   // La tarjeta antigua se dibujaba en la esquina inferior izquierda a escala
   // 0,72 × ancho / 1536. Restauramos esa zona con los píxeles de la foto original.
   const scale = (image.width / 1536) * 0.72;
@@ -160,7 +161,7 @@ function LegacyRoadWidthPatch({ image }: { image: MissionImage }) {
   return (
     <img
       className="legacy-road-width-patch"
-      src={api.imageUrl(image.image_url)}
+      src={src}
       alt=""
       style={{ clipPath: `inset(${top / image.height * 100}% ${right / image.width * 100}% ${bottom / image.height * 100}% ${left / image.width * 100}%)` }}
     />
@@ -465,6 +466,13 @@ export default function App() {
     [allDetections]
   );
   const selectedImage = orderedImages.find((image) => image.id === selectedImageId) ?? orderedImages[0] ?? null;
+  const showLegacyPatch = imageView !== "rocas" && selectedImage?.road_width_url
+    && selectedImage.road_width?.resumen_incrustado !== false;
+  const originalImageUrl = useImageUrl(
+    view === "review" && (showLegacyPatch || (imageView === "ambas" && selectedImage?.road_width_url))
+      ? selectedImage?.image_url
+      : undefined
+  );
   const imageDetections = selectedImage?.detections ?? [];
   const visibleDetections = imageView === "segmentacion" ? [] : imageDetections.filter(
     (item) => item.confidence >= threshold && enabledLabels.includes(item.label) && item.review_status !== "rejected"
@@ -1294,7 +1302,7 @@ export default function App() {
                       </div>
 
                       <div className="detail-thumb">
-                        <img src={api.imageUrl(selectedFinding.image_url)} alt={selectedFinding.label} />
+                        <AuthenticatedImage path={selectedFinding.image_url} alt={selectedFinding.label} />
                         <span className="label-tag">{selectedFinding.label} · {confidence(selectedFinding.confidence)}</span>
                       </div>
 
@@ -1476,7 +1484,7 @@ export default function App() {
                   </div>
                 </> : <div className="uploaded-state">
                   <div><span className="overline">Carga completada</span><h3>{mission.name}</h3><p>{mission.segment} · {mission.images.length} imágenes</p></div>
-                  <div className="mission-thumbs">{mission.images.slice(0, 5).map((image) => <img key={image.id} src={api.imageUrl(image.image_url)} alt="Camino cargado" />)}</div>
+                  <div className="mission-thumbs">{mission.images.slice(0, 5).map((image) => <AuthenticatedImage key={image.id} path={image.image_url} alt="Camino cargado" />)}</div>
                 </div>}
               </form>
 
@@ -1508,7 +1516,7 @@ export default function App() {
                     <button key={image.id} type="button" aria-pressed={image.id === selectedImage.id}
                       className={`tramo-item ${width ? widthClass(width.estado) : "sin"}`}
                       onClick={() => setSelectedImageId(image.id)} title={image.filename}>
-                      <img loading="lazy" src={api.imageUrl(image.image_url)} alt="" />
+                      <AuthenticatedImage loading="lazy" path={image.image_url} alt="" />
                       <span>
                         <strong>{index + 1} · {image.filename}</strong>
                         <small>
@@ -1546,12 +1554,9 @@ export default function App() {
                 <div className="card viewer-card">
                   <div className="image-meta"><div><span><strong>{selectedImage.filename}</strong><small>{selectedImage.latitude ? `${selectedImage.latitude.toFixed(5)}, ${selectedImage.longitude?.toFixed(5)}` : "Sin coordenadas EXIF"}</small></span></div><div className="image-meta-actions">{(selectedImage.road_width_url || selectedImage.analysis_url) && <div className="view-switch" role="group" aria-label="Vista de la imagen">{imageViewOptions.map((option) => <button key={option.value} type="button" className={imageView === option.value ? "active" : ""} onClick={() => setImageView(option.value)}>{option.label}</button>)}</div>}<span className="pill">{visibleDetections.length} hallazgos</span></div></div>
                   <ReviewImageZoom key={selectedImage.id} image={selectedImage}>
-                    <img width={selectedImage.width} height={selectedImage.height} src={api.imageUrl(imageView !== "rocas" ? (selectedImage.road_width_url ?? selectedImage.analysis_url ?? selectedImage.image_url) : selectedImage.image_url)} alt="Camino minero bajo revisión" />
-                    {imageView !== "rocas" && selectedImage.road_width_url &&
-                      selectedImage.road_width?.resumen_incrustado !== false && (
-                        <LegacyRoadWidthPatch image={selectedImage} />
-                      )}
-                    {visibleDetections.map((item) => <div key={item.id} className={`box ${item.review_status}${item.id === evidenceDetectionId ? " linked-detection" : ""}`} title={`${item.label} · ${confidence(item.confidence)}`} style={{ left: `${item.x * 100}%`, top: `${item.y * 100}%`, width: `${item.width * 100}%`, height: `${item.height * 100}%`, borderColor: colorForLabel[item.label] ?? fallbackColor, ...(imageView === "ambas" ? originalPatch(item, selectedImage) : {}) }}><span className="box-conf">{confidence(item.confidence)}</span></div>)}
+                    <AuthenticatedImage width={selectedImage.width} height={selectedImage.height} path={imageView !== "rocas" ? (selectedImage.road_width_url ?? selectedImage.analysis_url ?? selectedImage.image_url) : selectedImage.image_url} alt="Camino minero bajo revisión" />
+                    {showLegacyPatch && originalImageUrl && <LegacyRoadWidthPatch image={selectedImage} src={originalImageUrl} />}
+                    {visibleDetections.map((item) => <div key={item.id} className={`box ${item.review_status}${item.id === evidenceDetectionId ? " linked-detection" : ""}`} title={`${item.label} · ${confidence(item.confidence)}`} style={{ left: `${item.x * 100}%`, top: `${item.y * 100}%`, width: `${item.width * 100}%`, height: `${item.height * 100}%`, borderColor: colorForLabel[item.label] ?? fallbackColor, ...(imageView === "ambas" ? originalPatch(item, originalImageUrl) : {}) }}><span className="box-conf">{confidence(item.confidence)}</span></div>)}
                   </ReviewImageZoom>
                   <div className="viewer-nav"><button onClick={() => selectRelative(-1)}> Anterior</button><span>{orderedImages.findIndex((image) => image.id === selectedImage.id) + 1} / {orderedImages.length}</span><button onClick={() => selectRelative(1)}>Siguiente </button></div>
                 </div>

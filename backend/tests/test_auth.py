@@ -4,9 +4,10 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session, SQLModel, create_engine
 
+from app.config import settings
 from app.database import get_session
 from app.main import app
-from app.models import Faena, Mision, Usuario
+from app.models import Faena, Imagen, Mision, Usuario
 from app.services.passwords import hash_password
 
 
@@ -28,6 +29,16 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             Mision(id_mision="m-norte", id_faena="norte", nombre="Misión norte"),
             Mision(id_mision="m-sur", id_faena="sur", nombre="Misión sur"),
         ])
+        photo = tmp_path / "camino.png"
+        photo.write_bytes(bytes.fromhex(
+            "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
+            "0000000b49444154789c636000020000050001a5f645400000000049454e44ae426082"
+        ))
+        for faena in ("norte", "sur"):
+            session.add(Imagen(
+                id_imagen=f"foto-{faena}", id_mision=f"m-{faena}", nombre_archivo=photo.name,
+                ruta_almacenada=str(photo), tipo_contenido="image/png", ancho=1, alto=1,
+            ))
         session.commit()
 
     def get_test_session():
@@ -116,3 +127,93 @@ def test_admin_user_can_manage_all_faenas(client: TestClient) -> None:
     _, global_headers = login(client, "otro@example.test", "admin-password")
     assert client.get(f"{MISSIONS}/m-norte", headers=global_headers).status_code == 200
     assert client.get(f"{MISSIONS}/m-sur", headers=global_headers).status_code == 200
+
+
+def test_image_requires_bearer_header_and_matching_faena(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "analysis_s3_bucket", "")
+    _, admin_headers = login(client, "admin@example.test", "admin-password")
+    created = client.post(f"{AUTH}/admin/usuarios", headers=admin_headers, json={
+        "nombre": "Operador", "correo": "operador@example.test",
+        "contrasena": "operador-password", "id_faena": "norte",
+    })
+    assert created.status_code == 201
+    _, headers = login(client, "operador@example.test", "operador-password")
+
+    path = f"{MISSIONS}/m-norte/images/foto-norte"
+    token = headers["Authorization"].removeprefix("Bearer ")
+    assert client.get(path, params={"token": token}).status_code == 401
+    image = client.get(path, headers=headers)
+    assert image.status_code == 200
+    assert image.headers["content-type"] == "image/png"
+    assert image.content.startswith(b"\x89PNG")
+    assert client.get(f"{MISSIONS}/m-sur/images/foto-sur", headers=headers).status_code == 404
+    assert client.get(f"{MISSIONS}/m-norte/images/missing", headers=headers).status_code == 404
+
+
+def test_mission_upload_validates_entire_batch(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from io import BytesIO
+
+    from PIL import Image
+
+    from app.api import missions
+
+    def png(width: int, height: int) -> bytes:
+        with BytesIO() as buffer:
+            Image.new("RGB", (width, height)).save(buffer, format="PNG")
+            return buffer.getvalue()
+
+    photo = png(4, 4)
+    valid = ("files", ("camino.png", photo, "image/png"))
+    monkeypatch.setattr(settings, "upload_dir", tmp_path / "uploads")
+    monkeypatch.setattr(settings, "analysis_s3_bucket", "")
+    monkeypatch.setattr(missions, "MAX_UPLOAD_FILES", 2)
+    monkeypatch.setattr(missions, "MAX_IMAGE_BYTES", 128)
+    monkeypatch.setattr(missions, "MAX_IMAGE_SIDE", 8)
+    monkeypatch.setattr(missions, "MAX_IMAGE_PIXELS", 32)
+    _, headers = login(client, "admin@example.test", "admin-password")
+
+    def upload(files):
+        return client.post(MISSIONS, data={"name": "Carga de prueba", "faena_id": "norte"},
+                           files=files, headers=headers)
+
+    assert upload([valid, valid, valid]).status_code == 413
+    assert upload([("files", ("grande.png", b"x" * 129, "image/png"))]).status_code == 413
+    assert upload([("files", ("ancha.png", png(9, 1), "image/png"))]).status_code == 422
+    assert upload([("files", ("pixeles.png", png(6, 6), "image/png"))]).status_code == 422
+    assert upload([("files", ("truncada.png", photo[:-22], "image/png"))]).status_code == 422
+    assert upload([("files", ("distinta.jpg", photo, "image/jpeg"))]).status_code == 415
+    assert not list(settings.upload_dir.iterdir())
+    assert len(client.get(MISSIONS, headers=headers).json()) == 2
+
+    created = upload([valid])
+    assert created.status_code == 201
+    image = created.json()["images"][0]
+    assert (image["width"], image["height"]) == (4, 4)
+
+
+def test_mission_accepts_300_images(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from io import BytesIO
+
+    from PIL import Image
+
+    monkeypatch.setattr(settings, "upload_dir", tmp_path / "uploads")
+    monkeypatch.setattr(settings, "analysis_s3_bucket", "")
+    _, headers = login(client, "admin@example.test", "admin-password")
+    with BytesIO() as buffer:
+        Image.new("RGB", (4, 4)).save(buffer, format="PNG")
+        photo = buffer.getvalue()
+
+    form = {"name": "Misión de 300 imágenes", "faena_id": "norte"}
+    files = [("files", (f"camino-{index}.png", photo, "image/png")) for index in range(300)]
+    response = client.post(MISSIONS, data=form, files=files + files[:1], headers=headers)
+    assert response.status_code == 413
+
+    response = client.post(MISSIONS, data=form, files=files, headers=headers)
+    assert response.status_code == 201
+    assert len(response.json()["images"]) == 300

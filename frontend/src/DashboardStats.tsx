@@ -1,10 +1,37 @@
 import { ArrowLeftRight, CalendarDays, ChevronsUpDown, History, Route, Tag } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
-import { api } from "./api";
+import { api, getSession } from "./api";
 import { AnimatedNumber } from "./components/Animated";
 import { criticalityColor, criticalityLabel, criticalityOf, type Criticality } from "./DashboardMap";
 import type { DashboardFinding } from "./types";
+
+async function openImage(path: string, label: string) {
+  const preview = window.open("about:blank", "_blank");
+  if (!preview) return;
+  preview.opener = null;
+  preview.document.title = label;
+  preview.document.body.textContent = "Cargando imagen…";
+  const session = getSession();
+
+  try {
+    const blob = await api.imageBlob(path);
+    if (preview.closed) return;
+    if (getSession() !== session) {
+      preview.close();
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    preview.addEventListener("pagehide", () => URL.revokeObjectURL(url), { once: true });
+    const image = preview.document.createElement("img");
+    image.alt = label;
+    image.style.maxWidth = "100%";
+    image.src = url;
+    preview.document.body.replaceChildren(image);
+  } catch {
+    if (!preview.closed) preview.document.body.textContent = "No se pudo cargar la imagen.";
+  }
+}
 
 type Period = 1 | 7 | 30;
 type Counts = Record<Criticality, number> & { total: number };
@@ -447,7 +474,7 @@ export default function DashboardStats({ findings }: { findings: DashboardFindin
                         <td><span className="crit-tag" style={{ background: `${criticalityColor[crit]}1a`, color: criticalityColor[crit] }}><i />{criticalityLabel[crit]}</span></td>
                         <td>{Math.round(item.confidence * 100)}%</td>
                         <td>{item.repair_status === "repaired" ? "Reparado" : "Pendiente"}</td>
-                        <td><a href={api.imageUrl(item.image_url)} target="_blank" rel="noreferrer">Ver imagen</a></td>
+                        <td><button type="button" className="stats-image-link" onClick={() => void openImage(item.image_url, item.label)}>Ver imagen</button></td>
                       </tr>
                     );
                   })}

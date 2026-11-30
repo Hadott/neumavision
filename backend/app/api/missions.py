@@ -34,7 +34,8 @@ from app.services.jade import JadeUnavailable, MissionAlreadyRunning, jade
 from app.services.metadata import extract_gps
 from app.services.report import build_report
 from app.services.storage import (
-    ALLOWED_CONTENT_TYPES, AnalysisStorageError, mission_directory, original_key, read_analysis,
+    IMAGE_FORMATS, MAX_IMAGE_BYTES, MAX_IMAGE_PIXELS, MAX_IMAGE_SIDE,
+    MAX_UPLOAD_FILES, AnalysisStorageError, mission_directory, original_key, read_analysis,
     save_upload, store_analysis, store_object, store_original, use_original,
 )
 
@@ -129,12 +130,14 @@ def serialize_mission(session: Session, mission: Mision) -> MissionRead:
     )
 
 
-def require_mission(session: Session, mission_id: str, cuenta: Usuario) -> Mision:
+def require_mission(
+    session: Session, mission_id: str, cuenta: Usuario, *, for_update: bool = False,
+) -> Mision:
     """Busca la mision; una cuenta de faena solo accede a sus propias misiones."""
     query = select(Mision).where(Mision.id_mision == mission_id)
     if not is_admin(cuenta):
         query = query.where(Mision.id_faena == cuenta.id_faena)
-    mission = session.exec(query).first()
+    mission = session.exec(query.with_for_update() if for_update else query).first()
     if not mission:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Mission not found")
     return mission
@@ -153,6 +156,21 @@ def target_faena_id(session: Session, cuenta: Usuario, faena_id: str | None) -> 
     return faena_id
 
 
+def inspect_image(target: Path, upload: UploadFile) -> tuple[int, int, float | None, float | None]:
+    try:
+        with Image.open(target, formats=list(IMAGE_FORMATS.values())) as image:
+            width, height = image.size
+            if max(width, height) > MAX_IMAGE_SIDE or width * height > MAX_IMAGE_PIXELS:
+                raise HTTPException(422, detail=f"La imagen {upload.filename} supera las dimensiones permitidas.")
+            if image.format != IMAGE_FORMATS[upload.content_type]:
+                raise HTTPException(415, detail=f"El formato de {upload.filename} no coincide con su tipo declarado.")
+            latitude, longitude = extract_gps(image)
+            image.load()
+            return width, height, latitude, longitude
+    except (OSError, ValueError, SyntaxError, ZeroDivisionError, Image.DecompressionBombError) as error:
+        raise HTTPException(422, detail=f"Imagen inválida: {upload.filename}") from error
+
+
 @router.post("", response_model=MissionRead, status_code=status.HTTP_201_CREATED)
 async def create_mission(
     cuenta: CurrentFaena,
@@ -164,7 +182,12 @@ async def create_mission(
 ) -> MissionRead:
     if not files:
         raise HTTPException(status_code=400, detail="Upload at least one image")
-    invalid = [file.filename for file in files if file.content_type not in ALLOWED_CONTENT_TYPES]
+    if len(files) > MAX_UPLOAD_FILES:
+        raise HTTPException(413, detail=f"Se permiten hasta {MAX_UPLOAD_FILES} imágenes por misión.")
+    for file in files:
+        if file.size is not None and file.size > MAX_IMAGE_BYTES:
+            raise HTTPException(413, detail=f"La imagen {file.filename} supera los 32 MiB permitidos.")
+    invalid = [file.filename for file in files if file.content_type not in IMAGE_FORMATS]
     if invalid:
         raise HTTPException(status_code=415, detail=f"Unsupported files: {', '.join(str(item) for item in invalid)}")
 
@@ -174,13 +197,10 @@ async def create_mission(
     try:
         session.flush()
         for upload in files:
-            target = await save_upload(mission.id_mision, upload)
-            try:
-                with Image.open(target) as image:
-                    width, height = image.size
-                    latitude, longitude = extract_gps(image)
-            except (OSError, ValueError, Image.DecompressionBombError) as error:
-                raise HTTPException(status_code=422, detail=f"Invalid image: {upload.filename}") from error
+            target = await run_in_threadpool(save_upload, mission.id_mision, upload)
+            # Libera la copia temporal del multipart antes de guardar más fotos.
+            await upload.close()
+            width, height, latitude, longitude = await run_in_threadpool(inspect_image, target, upload)
             record = Imagen(
                 id_mision=mission.id_mision,
                 nombre_archivo=upload.filename or target.name,
@@ -311,7 +331,7 @@ def get_mission(mission_id: str, cuenta: CurrentFaena, session: Session = Depend
 
 @router.delete("/{mission_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_mission(mission_id: str, cuenta: CurrentFaena, session: Session = Depends(get_session)) -> Response:
-    mission = require_mission(session, mission_id, cuenta)
+    mission = require_mission(session, mission_id, cuenta, for_update=True)
     images = session.exec(select(Imagen).where(Imagen.id_mision == mission.id_mision)).all()
     image_ids = [image.id_imagen for image in images]
     if image_ids:
@@ -333,22 +353,40 @@ def detection_progress(mission_id: str, cuenta: CurrentFaena, session: Session =
 
 @router.post("/{mission_id}/detect", response_model=MissionRead)
 def detect_mission(mission_id: str, cuenta: CurrentFaena, session: Session = Depends(get_session)) -> MissionRead:
-    mission = require_mission(session, mission_id, cuenta)
-    images = session.exec(select(Imagen).where(Imagen.id_mision == mission.id_mision)).all()
-    image_ids = [image.id_imagen for image in images]
-    if not images:
-        raise HTTPException(422, detail="La misión no tiene imágenes.")
-    detector = get_detector()
-    managed = bool(settings.jade_instance_id) and isinstance(detector, RemoteDetector)
-    lease = jade.mission(mission_id) if managed else nullcontext()
-    total = len(images)
+    require_mission(session, mission_id, cuenta)
     with detection_lock:
         if mission_id in active_detection:
             raise HTTPException(409, detail="La misión ya se está procesando.")
         active_detection[mission_id] = DetectionProgressRead(
-            phase="starting" if managed else "processing", completed=0, total=total,
+            phase="starting", completed=0, total=0,
         )
     try:
+        # Las rutas de revisión usan el mismo bloqueo hasta guardar sus cambios.
+        mission = require_mission(session, mission_id, cuenta, for_update=True)
+        images = session.exec(select(Imagen).where(Imagen.id_mision == mission.id_mision)).all()
+        total = len(images)
+        if not images:
+            raise HTTPException(422, detail="La misión no tiene imágenes.")
+        image_ids = [image.id_imagen for image in images]
+        reviewed = session.exec(
+            select(Deteccion.id_deteccion).where(
+                Deteccion.id_imagen.in_(image_ids),
+                (Deteccion.estado_revision != "pending")
+                | (Deteccion.estado_reparacion != "pending")
+                | Deteccion.fecha_reparacion.is_not(None),
+            ).limit(1)
+        ).first()
+        if reviewed is not None:
+            raise HTTPException(
+                409, detail="No se puede reprocesar una misión con revisiones o reparaciones registradas.",
+            )
+        detector = get_detector()
+        managed = bool(settings.jade_instance_id) and isinstance(detector, RemoteDetector)
+        lease = jade.mission(mission_id) if managed else nullcontext()
+        with detection_lock:
+            active_detection[mission_id] = DetectionProgressRead(
+                phase="starting" if managed else "processing", completed=0, total=total,
+            )
         with lease, TemporaryDirectory() as work_dir:
             started = monotonic()
             with detection_lock:
@@ -417,7 +455,7 @@ def review_detection(
     cuenta: CurrentFaena,
     session: Session = Depends(get_session),
 ) -> DetectionRead:
-    require_mission(session, mission_id, cuenta)
+    require_mission(session, mission_id, cuenta, for_update=True)
     detection = session.get(Deteccion, detection_id)
     image = session.get(Imagen, detection.id_imagen) if detection else None
     if not detection or not image or image.id_mision != mission_id:
@@ -437,7 +475,7 @@ def update_repair_status(
     cuenta: CurrentFaena,
     session: Session = Depends(get_session),
 ) -> DetectionRead:
-    require_mission(session, mission_id, cuenta)
+    require_mission(session, mission_id, cuenta, for_update=True)
     detection = session.get(Deteccion, detection_id)
     image = session.get(Imagen, detection.id_imagen) if detection else None
     if not detection or not image or image.id_mision != mission_id:
@@ -463,7 +501,7 @@ def update_image_criticality(
 ) -> ImageRead:
     """Clasificacion manual de criticidad por imagen (semaforo), asignada por el revisor.
     Es independiente de la criticidad automatica por confianza que usa el Dashboard."""
-    mission = require_mission(session, mission_id, cuenta)
+    mission = require_mission(session, mission_id, cuenta, for_update=True)
     image = session.get(Imagen, image_id)
     if not image or image.id_mision != mission.id_mision:
         raise HTTPException(status_code=404, detail="Image not found")
