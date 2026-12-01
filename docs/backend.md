@@ -1,6 +1,6 @@
 # 3. Documentación del backend
 
-El backend de NeumaVision recibe las fotos de cada misión, las envía al detector y guarda los hallazgos para su revisión. También gestiona las cuentas y genera los informes PDF. En el despliegue remoto, la API corre en Nina(EC2 Plataforma) y el detector en Jade(EC2 GPU).
+El backend de NeumaVision recibe las fotos de cada misión, las envía al detector y guarda los hallazgos para su revisión. También gestiona las cuentas y genera los informes PDF. En el despliegue remoto vigente, la API corre en un contenedor Docker en Nina (EC2 plataforma) y el detector en un contenedor GPU en Jade (EC2 GPU). Nginx reenvía /api por la red interna de Compose a backend:8000.
 
 ## Aplicación FastAPI
 
@@ -158,7 +158,7 @@ El adaptador remoto valida dimensiones, confianza, límites de cajas y JPEG. La 
 Ejemplos de uso (sustituir valores, nunca versionar tokens):
 
 ```bash
-BASE=http://127.0.0.1:8000/api/v1
+BASE=http://127.0.0.1:8080/api/v1 # Nina con Docker; sin Docker local usar puerto 8000
 curl -s "$BASE/health"
 curl -s -X POST "$BASE/auth/login" -H 'Content-Type: application/json' \
   -d '{"correo":"operador@example.invalid","contrasena":"<contraseña>"}'
@@ -174,3 +174,7 @@ curl -f -H "Authorization: Bearer $TOKEN" "$BASE/missions/$MISSION_ID/report?vis
 Para administrador, añadir -F "faena_id=$FAENA_ID" al crear misión. La consulta de progreso se realiza desde otra terminal durante el POST de detección. Los ejemplos ilustran el contrato y no fueron ejecutados en AWS.
 
 Ver [contrato de inferencia](integracion-inferencia.md), [almacenamiento](almacenamiento-s3.md), [seguridad](seguridad.md) y [flujos](flujos-backend.md).
+
+## Runtime Docker
+
+backend/Dockerfile instala requirements-runtime.txt y ejecuta Uvicorn en 0.0.0.0:8000 con un worker. El puerto queda interno a Compose; no se publica en Nina. Los modos soportados por la imagen son remote y mock. Para modelos locales usar la instalación sin Docker con dependencias completas. El directorio persistente es /app/data, montado desde backend/data; configurar UPLOAD_DIR bajo esa raíz y conservar referencias de imágenes previas. Las migraciones y creación de cuentas se ejecutan explícitamente mediante docker compose run --rm backend, no automáticamente en el arranque. Ver [Docker](docker.md).

@@ -128,7 +128,7 @@ ninguna otra regla asociada a Jade expone ese puerto a Internet. Ver
 [reglas de security groups de AWS](https://docs.aws.amazon.com/vpc/latest/userguide/security-group-rules.html).
 
 ### Jade
-Para ejecutar Jade con GPU en Docker, consulta la [guía de Docker Compose](../docs/docker.md#dockerizar-jade). El procedimiento siguiente usa systemd.
+El despliegue vigente de Jade utiliza GPU en Docker; consulta la [guía de Docker Compose](../docs/docker.md#dockerizar-jade). El procedimiento siguiente usa systemd y se conserva exclusivamente como alternativa de reversión o ejecución sin contenedores. No ejecutarlo simultáneamente con Docker.
 
 Desplegar el checkout de la misma revisión que el backend. Jade usa
 `inference/` y comparte el algoritmo de medición en

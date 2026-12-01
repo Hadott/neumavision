@@ -6,7 +6,7 @@ La plataforma se probó en AWS con dos instancias EC2. **Nina usó una `t3.mediu
 
 | Conexión | Configuración |
 | --- | --- |
-| Navegador → aplicación | Actual: HTTP 5173 a Vite, proxy /api a 127.0.0.1:8000. Para producción se recomienda HTTPS y restringir el acceso directo. |
+| Navegador → aplicación | Nginx en 127.0.0.1:8080 del host Nina; acceso local o túnel SSH autorizado. Para acceso remoto empresarial, configurar un proxy HTTPS. |
 | Nina → Jade | Usar la IP privada de Jade cuando las instancias comparten VPC. Permitir TCP 8001 en Jade desde Nina. |
 | Nina → RDS | Permitir TCP 5432 hacia PostgreSQL desde Nina. Para acceso directo desde un PC al RDS de desarrollo, limitar la entrada a su IP pública como `/32`. |
 | Nina → S3 | Usar el rol de la instancia con permisos `s3:GetObject` y `s3:PutObject` sobre los prefijos `originals/*`, `analysis/*` y `reports/*` del bucket privado. |
@@ -24,11 +24,11 @@ python3 -m venv inference/.venv
 inference/.venv/bin/python -m pip install -r inference/requirements.txt
 ```
 
-Coloca los pesos de segmentación y detección en `inference/models/weights_seg.pt` y `inference/models/weights_det.pt`. Configura `INFERENCE_TOKEN` en el `.env` local de inferencia. La unidad systemd documentada carga ese archivo, precarga los modelos y arranca Uvicorn en el puerto 8001 con un worker. [Unidad systemd de Jade](../inference/README.md#jade)
+Coloca los pesos de segmentación y detección en `inference/models/weights_seg.pt` y `inference/models/weights_det.pt`. Configura `INFERENCE_TOKEN` en el `.env` local de inferencia. En el despliegue vigente, Compose carga ese archivo, monta los pesos en solo lectura, verifica CUDA y precarga los modelos antes de arrancar Uvicorn en el puerto 8001 con un worker. La unidad systemd anterior permanece deshabilitada y se documenta como alternativa de reversión. [Unidad systemd de Jade](../inference/README.md#jade)
 
 ### 2. Nina
 
-Instala los requisitos del backend en un entorno virtual, siguiendo el inicio rápido. Para ejecutar Nina con contenedores, sigue la guía de Docker. [Inicio rápido](../README.md#inicio-rápido) · [Dockerización de Nina](docker.md)
+Para el despliegue vigente, instala Docker Engine y Compose v2 y sigue la guía de Docker. Los comandos con entorno virtual de esta sección se conservan exclusivamente para desarrollo sin Docker o recuperación de la configuración anterior. [Inicio rápido](../README.md#inicio-rápido) · [Dockerización de Nina](docker.md)
 
 Configura las variables en `backend/.env`. Conserva los valores del archivo existente y ajusta solo los que correspondan al despliegue.
 
@@ -78,9 +78,9 @@ Para actualizar ambos servicios, prepara la misma revisión en las dos instancia
 | Jade | EC2 g6.xlarge, Ubuntu, NVIDIA L4 |
 | RDS | PostgreSQL 18.3, db.t4g.micro, us-east-2a |
 | S3 | Bucket privado, nombre configurable |
-| Proxy actual | Vite/Node, 0.0.0.0:5173 → /api → Uvicorn 127.0.0.1:8000 |
+| Proxy actual | Nginx, host 127.0.0.1:8080 → contenedor 80 → /api/ → backend:8000 por red Docker |
 | Capacidad de disco/RDS | Dimensionar según volumen y retención requeridos por NeumaDiesel |
-| CUDA/PyTorch | Versiones instaladas no verificadas. Seleccionar versiones estables compatibles con driver, GPU y Ultralytics; registrar las efectivamente probadas. |
+| CUDA/PyTorch | CUDA 12.6, PyTorch 2.8.0+cu126 y torchvision 0.23.0, Python 3.12; configuración probada por el equipo en Jade. |
 | Docker | Compose para Nina con FastAPI y Nginx, y para Jade con CUDA. Ver [guía de Docker](docker.md). |
 
 La configuración de producción de NeumaDiesel no está decidida. Los tipos anteriores son referencia, no capacidad mínima garantizada. Registrar versión Ubuntu, Python, Node, CUDA/PyTorch y driver en el acta de despliegue. Para verificar en Jade:
@@ -88,16 +88,16 @@ La configuración de producción de NeumaDiesel no está decidida. Los tipos ant
 ```bash
 cat /etc/os-release
 nvidia-smi
-inference/.venv/bin/python -c 'import torch; print(torch.__version__, torch.version.cuda, torch.cuda.is_available())'
+docker compose -f inference/compose.yaml exec inference python -c 'import torch; print(torch.__version__, torch.version.cuda, torch.cuda.is_available())'
 ```
 
-Ejecutar desde el checkout, adaptando la ruta del entorno virtual real. nvidia-smi informa la compatibilidad CUDA del driver, no necesariamente el runtime que usa PyTorch.
+Ejecutar desde la raíz del checkout de Jade, con el contenedor en ejecución. nvidia-smi informa la compatibilidad CUDA del driver, no necesariamente el runtime que usa PyTorch.
 
-### Puesta en marcha actual en Nina
+### Puesta en marcha sin Docker (desarrollo local o alternativa anterior)
 
 Desde frontend/, npm ci y npm run dev. Vite escucha en 0.0.0.0:5173; si Uvicorn no está disponible y no se define BACKEND_URL, intenta iniciarlo desde backend/.venv o backend/venv. Alternativamente iniciar Uvicorn manualmente con el comando anterior y luego Vite. No iniciar procesos duplicados. Verificar con ss -tlnp y curl http://127.0.0.1:8000/api/v1/health. La ruta /health no verifica RDS ni S3.
 
-La [guía de Docker](docker.md) incluye Nginx para servir la compilación de la SPA y reenviar /api. Antes de exponer el sistema a usuarios finales, definir HTTPS, autenticación, firewall, límites de cuerpo y timeout. Mantener 8000 accesible solo localmente y 8001 solo desde Nina. Evitar publicar 5432.
+El despliegue vigente de Nina utiliza Docker Compose y Nginx; seguir la [guía de Docker](docker.md), no los comandos de entorno virtual anteriores. Antes de exponer el sistema a usuarios finales, definir HTTPS, autenticación, firewall, límites de cuerpo y timeout. Mantener 8000 sin publicación en el host y 8001 restringido a Nina por security group. Evitar publicar 5432.
 
 ### Aprovisionamiento de referencia
 
@@ -109,3 +109,16 @@ La [guía de Docker](docker.md) incluye Nginx para servir la compilación de la 
 6. Configurar supervisión, backups y recuperación según [mantenimiento](mantenimiento-y-recuperacion.md). Ver [entrega y migración](entrega-y-migracion.md).
 
 No hay infraestructura como código en la revisión auditada. Los recursos AWS y sus políticas deberán configurarse en la cuenta de destino.
+
+## Despliegue vigente con contenedores
+
+| Host | Compose | Servicios | Persistencia |
+| --- | --- | --- | --- |
+| Nina | compose.yaml | backend y frontend | ./backend/data → /app/data |
+| Jade | inference/compose.yaml | inference, gpus: all | inference/models → /app/inference/models (solo lectura) |
+
+Los servicios usan restart: unless-stopped y un worker Uvicorn por proceso. Nina emplea requirements-runtime.txt (sin PyTorch ni Ultralytics) y Jade instala PyTorch 2.8.0 y torchvision 0.23.0 desde el índice cu126. Los Dockerfiles usan Python 3.12 Slim Bookworm; el frontend usa Node 22 para build y Nginx stable-alpine para ejecución. RDS y S3 no se dockerizan.
+
+En Nina, verificar el acceso del contenedor al rol IAM mediante IMDSv2 (en bridge puede requerir hop limit 2). Conservar el directorio backend/data y comprobar que las rutas registradas en RDS resuelven dentro del contenedor, especialmente para misiones anteriores. No se ha acreditado una migración de todos los archivos históricos.
+
+En Jade, instalar driver NVIDIA y NVIDIA Container Toolkit en el host, Compose v2.30 o posterior; habilitar Docker al arrancar. No iniciar simultáneamente la antigua unidad neumavision-inference y el contenedor. El acceso externo a la interfaz no está definido por los Compose existentes. Consultar [Docker](docker.md) para los comandos, comprobaciones y reversión.

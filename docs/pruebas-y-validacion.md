@@ -10,7 +10,7 @@ Las pruebas locales comprueban el flujo de la aplicación y cómo responde ante 
 | Inferencia | Contrato HTTP con predicciones simuladas, imagen inválida, ausencia de máscara y cruce de cajas con máscaras de prueba. | 5 pruebas aprobadas. |
 | Frontend | Verificación de tipos de TypeScript y compilación de producción. | Compilación exitosa. Vite avisó que el archivo JavaScript principal supera 500 kB minificado (611,20 kB). |
 
-El backend se ejecutó con SQLite y servicios externos simulados. La suite de inferencia comprueba el contrato y el procesamiento de resultados con datos de prueba. La ejecución de los modelos con sus pesos en la GPU, las migraciones sobre RDS y el flujo completo en AWS quedan pendientes de validar en esta revisión. [Pruebas del backend](../backend/tests/) · [Pruebas de inferencia](../inference/test_api.py)
+El backend se ejecutó con SQLite y servicios externos simulados. La suite de inferencia comprueba el contrato y el procesamiento de resultados con datos de prueba. En esa revisión histórica no se validaron los modelos reales, las migraciones sobre RDS ni el flujo completo AWS. La validación posterior del despliegue Docker se registra más abajo. [Pruebas del backend](../backend/tests/) · [Pruebas de inferencia](../inference/test_api.py)
 
 ## Criterios de aceptación funcional
 
@@ -60,7 +60,7 @@ npm run build
 
 | Indicador | Valor | Alcance |
 | --- | --- | --- |
-| Procesamiento promedio | 2 s por imagen | Informado por el equipo con EC2 g6.xlarge / NVIDIA L4. |
+| Procesamiento promedio | Aproximadamente 2 s por imagen | Confirmado por el equipo para el despliegue dockerizado en EC2 g6.xlarge / NVIDIA L4. |
 | PDF | Aproximadamente 10 s | Informado por el equipo. |
 | Lote de 200 imágenes | 400 s (6 min 40 s) | Extrapolación de 2 s por imagen, no medición independiente. |
 
@@ -79,3 +79,11 @@ La suite del 25 de noviembre es histórica. Los cambios del 30 de noviembre inco
 | Lote representativo | Duración real, errores y PDF |
 
 La documentación del entrenamiento de IA se mantiene fuera de este alcance.
+
+## Validación del despliegue Docker — 1 de diciembre de 2026
+
+Fuente: pruebas realizadas e informadas por el equipo, registradas en [docker.md](docker.md). Nina ejecutó Nginx y FastAPI en Compose; se comprobó acceso a RDS, S3 y health de Jade desde el backend. Jade arrancó en NVIDIA L4 con PyTorch 2.8.0+cu126 y CUDA 12.6, precargando ambos checkpoints. Una misión real de cuatro imágenes devolvió HTTP 200, estado Revisión y cuatro imágenes procesadas; el intervalo entre primera consulta de progreso y respuesta final fue 9,96 s.
+
+El equipo confirma un promedio aproximado de 2 s por imagen con el despliegue dockerizado. El intervalo de la misión pequeña y el promedio de referencia son métricas distintas; no se presenta el primero como una medición aislada de inferencia. No es necesario repetir esa prueba para dar por documentada la validación funcional. La mediana de logs por imagen no se ha aportado y no se inventa. El tiempo de PDF de 10 s es una referencia informada previamente, no una nueva medición de esta misión.
+
+No se ejecutó la suite automatizada desde esta revisión documental. Las pruebas de restauración y aceptación en la infraestructura de destino siguen siendo actividades de transferencia, no condiciones pendientes para reconocer el despliegue actual como funcional.

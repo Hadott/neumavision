@@ -32,3 +32,7 @@ NeumaVision se organizó alrededor del flujo de inspección. Primero se prioriz�
 | 4 | Revisar qué información se necesita conservar al repetir un análisis o regenerar un informe. | Definir si hace falta guardar versiones o preservar revisiones entre ejecuciones. |
 
 Si las mediciones muestran que los lotes superan el tiempo que admite una solicitud HTTP, el siguiente paso sería evaluar un registro persistente de trabajos y ejecución en segundo plano. La decisión depende del tamaño real de las misiones y los tiempos observados. [Pruebas y validación](pruebas-y-validacion.md) · [Mantenimiento y recuperación](mantenimiento-y-recuperacion.md)
+
+## Dockerización implementada
+
+Desde el 1 de diciembre de 2026, el despliegue de referencia usa tres servicios Docker en dos hosts. Nginx sirve React compilado, FastAPI conserva un único worker y Jade ejecuta PyTorch 2.8.0+cu126 con acceso a la L4. Se eligieron Compose separados para conservar la administración EC2 bajo demanda y evitar introducir un orquestador adicional. RDS y S3 permanecen externos; datos locales y pesos se montan desde el host. Vite se conserva para desarrollo y build. El despliegue actual publica Nginx solo en loopback y Jade en 8001; la exposición HTTPS empresarial sigue por definir. Ver [Docker](docker.md).

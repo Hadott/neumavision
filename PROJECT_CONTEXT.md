@@ -14,7 +14,7 @@ No incluye automatización de dron/hangar, fotogrametría, reconstrucción 3D ni
 
 ## Arquitectura vigente
 
-React/TypeScript/Vite en navegador y Nina; Vite reenvía /api a FastAPI/Uvicorn. Nina utiliza PostgreSQL, S3 y HTTP privado a Jade, y administra su EC2. Jade no accede directamente a RDS ni S3. PostgreSQL contiene faena, usuario, mision, imagen, deteccion e informe; Alembic administra el esquema. El progreso es temporal en memoria. Reprocesar una misión revisada o reparada devuelve 409.
+React/TypeScript en navegador; Vite compila el frontend y se conserva para desarrollo local. En Nina, Docker Compose ejecuta Nginx (127.0.0.1:8080 del host hacia 80 del contenedor) y FastAPI/Uvicorn (8000 interno), conectados por la red de Compose. Jade ejecuta el servicio de inferencia en otro Compose con NVIDIA L4, Python 3.12, PyTorch 2.8.0+cu126 y CUDA 12.6, pesos externos de solo lectura y puerto 8001. Nina utiliza PostgreSQL, S3 y HTTP privado a Jade, y administra su EC2. Jade no accede directamente a RDS ni S3. PostgreSQL contiene faena, usuario, mision, imagen, deteccion e informe; Alembic administra el esquema. El progreso es temporal en memoria. Reprocesar una misión revisada o reparada devuelve 409.
 
 ## Referencias canónicas
 
@@ -28,4 +28,4 @@ React/TypeScript/Vite en navegador y Nina; Vite reenvía /api a FastAPI/Uvicorn.
 - [Reglas de negocio](docs/casos-de-uso.md)
 - [Decisiones y límites](docs/decisiones-tecnicas.md)
 
-Mantener el MVP simple, preservar autorización por faena, no introducir infraestructura o dependencias innecesarias. Docker Compose está disponible para Nina y Jade. Nina sirve el frontend con Nginx y Jade conserva systemd como alternativa. Consultar AGENTS.md antes de cambios.
+Mantener el MVP simple, preservar autorización por faena, no introducir infraestructura o dependencias innecesarias. Docker Compose es el despliegue vigente de Nina y Jade desde el 1 de diciembre de 2026, según la validación informada por el equipo. La unidad systemd anterior de Jade está deshabilitada y solo se conserva como alternativa de reversión. El acceso remoto HTTPS de destino queda por definir. Ver [Docker](docs/docker.md). Consultar AGENTS.md antes de cambios.

@@ -47,7 +47,30 @@ El reprocesamiento se bloquea con HTTP 409 si existen revisiones o reparaciones 
 - Los JPEG y JSON de ancho de pista permanecen locales incluso con S3. Conservar su ubicación relativa y los nombres físicos de originales; respaldar el directorio completo si se requiere recuperar la evidencia.
 - Los objetos S3 de misiones eliminadas, cargas fallidas o análisis sustituidos pueden quedar huérfanos. Inventariar y cotejar contra RDS antes de cualquier limpieza; no aplicar una regla de borrado masivo a originales activos.
 - Si el proxy corta una solicitud, consultar progreso y registros antes de reintentar. Si Nina reinicia, el progreso se pierde; verificar estado persistido y archivos derivados.
-- Consultar espacio libre con df -h; comprobar logs de Jade mediante journalctl -u neumavision-inference y los del proceso real de Nina (unidad no confirmada).
+- Consultar espacio libre con df -h; comprobar logs mediante Docker Compose (ver sección de operación); journalctl se reserva para el servicio anterior en una reversión.
 - Definir RPO/RTO, retención, responsable y periodicidad de restauración con NeumaDiesel. No se ha acreditado un ensayo de recuperación en esta revisión.
 
 Para cambios de infraestructura, ver [entrega y migración](entrega-y-migracion.md).
+
+## Operación vigente con Docker Compose
+
+Desde la raíz del repositorio, consultar en Nina:
+
+```bash
+docker compose ps
+docker compose logs --tail 100 backend frontend
+curl --fail http://127.0.0.1:8080/api/v1/health
+```
+
+En Jade:
+
+```bash
+docker compose -f inference/compose.yaml ps
+docker compose -f inference/compose.yaml logs --tail 100 inference
+docker compose -f inference/compose.yaml exec inference nvidia-smi
+curl --fail http://127.0.0.1:8001/health
+```
+
+Estos sustituyen las consultas de la unidad systemd anterior para el despliegue vigente. La unidad anterior permanece deshabilitada y solo se usa para reversión. Actualizar ambos hosts con la misma revisión, respaldar datos antes de migrar, construir imágenes, validar esquema y ejecutar up -d --wait según [Docker](docker.md). Evitar detener servicios con análisis activos. Para recuperación, conservar backend/data (montado /app/data), inference/models de solo lectura, archivos de entorno seguros, RDS y S3. No asumir que eliminar contenedores elimina o respalda datos persistentes.
+
+Si falla el acceso AWS desde Nina, comprobar el rol de instancia e IMDSv2 desde el contenedor. Si falla CUDA, comprobar driver, NVIDIA Container Toolkit y logs de precarga. Si hay HTTP 413, revisar límite Nginx de 1 GiB por solicitud y proxy externo, si existe. Si hay 502/504, revisar salud backend/Jade, conectividad y tiempos de espera. La política restart: unless-stopped no sustituye la supervisión de salud.

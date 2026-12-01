@@ -64,7 +64,7 @@ curl --fail http://127.0.0.1:8001/health
 
 El arranque comprueba que PyTorch puede reservar un tensor en CUDA y carga ambos modelos antes de responder a `/health`. Los registros muestran la GPU y las versiones de PyTorch y CUDA. Habilita el arranque de Docker con `sudo systemctl enable --now docker` para que su política `unless-stopped` vuelva a iniciar el contenedor después de un ciclo de EC2. Para revertir el cambio en Jade, ejecuta `docker compose -f inference/compose.yaml down` y vuelve a habilitar la unidad systemd anterior.
 
-## Validar una misión y medir el rendimiento
+## Procedimiento de validación y medición reproducible (para futuras instalaciones)
 
 1. Desde Nina, consulta `/health` en la dirección privada de Jade. Abre la aplicación, inicia sesión con una cuenta de prueba y crea una misión con un lote conocido de fotografías reales.
 2. Ejecuta el análisis, verifica las detecciones y descarga el PDF. Comprueba que S3 recibió los originales, los JPEG procesados y el informe de la misión.
@@ -74,4 +74,8 @@ El arranque comprueba que PyTorch puede reservar un tensor en CUDA y carga ambos
 
 - **Nina.** Se construyeron y arrancaron ambas imágenes con Docker Compose. Se verificó que Nginx sirve la SPA y reenvía `/api/v1/health`. Desde el contenedor del backend se comprobó la conexión a RDS, la lectura de metadatos de un objeto en S3 y el acceso a `/health` de Jade.
 - **Jade.** El contenedor arrancó con una NVIDIA L4, PyTorch `2.8.0+cu126` y CUDA `12.6`. La API respondió después de precargar los dos checkpoints montados en solo lectura. La unidad systemd anterior quedó deshabilitada.
-- **Misión de prueba, 1 de diciembre de 2026.** La solicitud de análisis devolvió HTTP 200 y la misión pasó a Revisión con las cuatro imágenes procesadas. En Nina transcurrieron 9,96 s entre la primera consulta de progreso y la respuesta final. Para comparar el rendimiento con la referencia de 2 s por imagen, queda por extraer la mediana de inferencia de los registros de Jade.
+- **Misión de prueba, 1 de diciembre de 2026.** La solicitud de análisis devolvió HTTP 200 y la misión pasó a Revisión con las cuatro imágenes procesadas. En Nina transcurrieron 9,96 s entre la primera consulta de progreso y la respuesta final. El equipo confirma un rendimiento promedio aproximado de 2 s por imagen en el despliegue dockerizado con NVIDIA L4. El intervalo de 9,96 s incluye el seguimiento del análisis y no es una mediana de inferencia. No se ha aportado la mediana de los logs y no es un requisito para registrar la validación funcional ya realizada.
+
+## Consideraciones para mantenimiento
+
+La referencia de despliegue es compose.yaml en Nina e inference/compose.yaml en Jade. Los servicios tienen restart: unless-stopped, pero un contenedor eliminado mediante down debe recrearse con up. Los healthchecks no reinician automáticamente un contenedor marcado unhealthy. No ejecutar down en una misión activa. Conservar backend/data e inference/models y los archivos de entorno fuera de Git; comprobar que las rutas históricas de RDS siguen resolviendo en el nuevo montaje. Registrar versiones de imágenes y dependencias si se requiere reproducir exactamente el entorno. El acceso remoto HTTPS y la capacidad final de cargas se deciden en la infraestructura receptora.

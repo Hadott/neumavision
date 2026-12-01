@@ -40,3 +40,7 @@ Nina solicita encendido al crear una misión válida y al analizar cuando corres
 Para reemplazar pesos, conservar los checkpoints anteriores, verificar procedencia y SHA-256, compatibilidad de clases, precarga, una predicción real y el flujo completo. No ejecutar archivos de pesos no confiables. El procedimiento de entrenamiento está fuera de alcance.
 
 Ver [infraestructura](infraestructura.md), [backend](backend.md) e [inference/README](../inference/README.md).
+
+## Runtime vigente en Jade
+
+El servicio se ejecuta mediante inference/compose.yaml con gpus: all, un worker, restart: unless-stopped y los pesos montados en solo lectura. INFERENCE_REQUIRE_CUDA=1 comprueba torch.cuda.is_available() y una reserva en GPU; INFERENCE_PRELOAD=1 exige token y carga los dos modelos antes de responder a /health. El entorno probado por el equipo usa Python 3.12, PyTorch 2.8.0+cu126, torchvision 0.23.0 y CUDA 12.6 con NVIDIA L4. El contrato HTTP no cambia. El rendimiento promedio informado para esta configuración es aproximadamente 2 s por imagen. Ver [Docker](docker.md).

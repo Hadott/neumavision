@@ -52,13 +52,22 @@ En desarrollo, Vite redirige `/api` al backend local. El modo `mock` permite rec
 
 ```mermaid
 flowchart LR
-    U[Navegador] -->|HTTP 5173| V[Vite en Nina 0.0.0.0:5173]
-    V -->|/api HTTP| B[Uvicorn 127.0.0.1:8000]
-    B -->|PostgreSQL 5432| R[RDS]
-    B -->|HTTPS 443| S[S3 privado]
-    B -->|HTTP 8001 privado| J[Jade FastAPI]
-    B -->|HTTPS AWS API| E[EC2 control]
+    U[Navegador] -->|Acceso local o túnel / proxy autorizado| F
+    subgraph N["EC2 Nina — Docker Compose"]
+        F["Nginx + React — host 127.0.0.1:8080"]
+        B["FastAPI / Uvicorn — 8000 interno"]
+        F <-->|/api en red Docker| B
+    end
+    subgraph J["EC2 Jade — Docker Compose"]
+        I["Inferencia — 8001"]
+        G["NVIDIA L4"]
+        I --- G
+    end
+    B <-->|HTTP privado| I
+    B <-->|PostgreSQL 5432| R[(RDS)]
+    B <-->|HTTPS 443| S[(S3)]
+    B -->|API EC2| E[Control de Jade]
     U -->|HTTPS teselas| M[Esri / OSM]
 ```
 
-Vite actúa como servidor y proxy de desarrollo. Docker Compose ofrece un despliegue de Nina con Nginx y FastAPI. El acceso remoto requiere configurar HTTPS. Jade se comunica con Nina por HTTP privado. [Infraestructura](infraestructura.md) · [Docker](docker.md).
+Despliegue dockerizado validado funcionalmente por el equipo el 1 de diciembre de 2026. Nginx sirve la SPA compilada y reenvía /api al servicio backend:8000. El backend no publica puerto en el host. Vite sigue siendo herramienta de desarrollo y compilación, no servidor de ejecución en Docker. Jade publica 8001 y debe restringirse mediante el security group de Nina. Jade no accede directamente a RDS ni S3. El acceso remoto HTTPS al puerto local de Nina requiere un mecanismo adicional autorizado; no consta implementado. [Infraestructura](infraestructura.md) · [Docker](docker.md).

@@ -16,6 +16,6 @@ Base de revisión: 81885aae (30-11-2026). Esta documentación describe la implem
 | Validación | [Pruebas](pruebas-y-validacion.md) |
 | Transferencia | [Entrega y migración](entrega-y-migracion.md) |
 | Decisiones | [Decisiones técnicas](decisiones-tecnicas.md) |
-| Pendiente | [Docker](docker.md) |
+| Despliegue con contenedores | [Dockerización de Nina y Jade](docker.md) |
 
 El entrenamiento y datasets de IA se documentan por separado. Actualizar estos archivos al modificar código o infraestructura. No almacenar credenciales, datos de clientes ni pesos privados en Git.

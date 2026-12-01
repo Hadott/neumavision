@@ -91,7 +91,7 @@ Abre [localhost:5173](http://localhost:5173). Vite inicia el backend en el puert
 - [Mantenimiento y recuperación](docs/mantenimiento-y-recuperacion.md) para actualizar los servicios y restaurar datos.
 - [Decisiones técnicas y mejoras](docs/decisiones-tecnicas.md) para revisar los límites y el trabajo pendiente.
 - [Servicio de inferencia](inference/README.md) para configurar el procesamiento con los modelos.
-- [API interactiva](http://localhost:8000/docs) con el backend en ejecución.
+- [API interactiva](http://localhost:8000/docs) con el backend local sin Docker. En el despliegue Docker, el puerto 8000 no se publica y Nginx solo reenvía `/api/`.
 
 Para correr las pruebas del backend, ejecuta `python -m pytest -q` desde `backend/` con el entorno virtual activo.
 
@@ -106,4 +106,8 @@ Para correr las pruebas del backend, ejecuta `python -m pytest -q` desde `backen
 - [Entrega y migración](docs/entrega-y-migracion.md)
 - [Dockerización de Nina y Jade](docs/docker.md)
 
-El entorno actual utiliza Vite como servidor de desarrollo y proxy /api en Nina. El despliegue empresarial definitivo queda por definir. La documentación de entrenamiento de modelos se mantiene separada. No copiar credenciales o pesos privados a Git.
+El despliegue actual de desarrollo en AWS está dockerizado y validado funcionalmente: Nina ejecuta FastAPI y Nginx, que sirve React compilado con Vite; Jade ejecuta la inferencia GPU con un Compose independiente. Vite sigue siendo la herramienta de desarrollo local y compilación. El acceso remoto empresarial y su configuración HTTPS quedan por definir. La documentación de entrenamiento de modelos se mantiene separada. No copiar credenciales o pesos privados a Git.
+
+### Despliegue Docker en AWS
+
+En Jade, desde la raíz del repositorio, ejecutar `docker compose -f inference/compose.yaml up -d --build --wait --wait-timeout 180`. En Nina, ejecutar `docker compose up -d --build --wait`. Antes de estos comandos, preparar los archivos de entorno, pesos, driver, GPU, base de datos y migraciones según [la guía de Docker](docs/docker.md). El frontend de Nina escucha en 127.0.0.1:8080 del anfitrión; usar acceso local, túnel SSH autorizado o un proxy externo configurado. RDS y S3 permanecen externos. No ejecutar simultáneamente los servicios anteriores y los nuevos en el mismo puerto.

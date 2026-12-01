@@ -60,8 +60,8 @@ El cliente usa `api.ts` y `types.ts` como frontera con FastAPI. Para agregar una
 
 La criticidad del Dashboard se calcula por confianza: >=0,80 crítico, >=0,60 moderado, inferior óptimo, con excepción de Carpeta Buen Estado (óptimo). No es una medida física del peligro; distinguir de la criticidad manual de imagen y de la clasificación por ancho.
 
-## Despliegue actual y evolución
+## Desarrollo local y despliegue Docker vigente
 
-En Nina se ejecuta `npm run dev`: Vite/Node escucha en 0.0.0.0:5173 y reenvía /api a Uvicorn en 127.0.0.1:8000. Es la configuración de desarrollo actual, confirmada por el equipo. Vite puede iniciar el backend si no existe un proceso escuchando y no se define BACKEND_URL. BACKEND_PORT (8000 por defecto) y BACKEND_URL controlan el proxy; VITE_API_URL define la base que usa el cliente durante la compilación (por defecto /api/v1).
+En desarrollo local sin Docker, `npm run dev` ejecuta Vite/Node en 0.0.0.0:5173 y reenvía /api a Uvicorn en 127.0.0.1:8000. Este era también el despliegue anterior de Nina; ya no es su servidor web vigente. Vite puede iniciar el backend si no existe un proceso escuchando y no se define BACKEND_URL. BACKEND_PORT (8000 por defecto) y BACKEND_URL controlan el proxy; VITE_API_URL define la base que usa el cliente durante la compilación (por defecto /api/v1).
 
-Docker Compose compila el frontend con npm ci y npm run build. Nginx sirve dist/, aplica el fallback de la SPA y reenvía /api al backend. Para acceso remoto, configura el proxy HTTPS y sus límites de carga y tiempo de espera. [Infraestructura](infraestructura.md) · [Dockerización de Nina](docker.md).
+En Nina, Docker Compose construye el frontend mediante un Dockerfile multietapa: Node 22 Bookworm Slim ejecuta npm ci y npm run build, y Nginx stable-alpine sirve dist/. Nginx escucha en 80 dentro del contenedor, publicado exclusivamente en 127.0.0.1:8080 del host. Aplica fallback de SPA y reenvía /api/ a http://backend:8000 sin eliminar el prefijo. El límite de cuerpo es 1 GiB y proxy_read_timeout es 3600 s entre lecturas, no una garantía de duración total. Node y Vite no forman parte del runtime final. Para acceso remoto, configura el proxy HTTPS y sus límites de carga y tiempo de espera. [Infraestructura](infraestructura.md) · [Dockerización de Nina](docker.md).

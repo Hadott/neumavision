@@ -325,3 +325,7 @@ Cuando se solicite una tarea:
 6. Resumir los archivos modificados.
 7. Indicar cualquier supuesto importante.
 8. No reescribir módulos completos sin necesidad.
+
+## Despliegue Docker vigente
+
+Consultar docs/docker.md como referencia canónica. Nina ejecuta compose.yaml (backend y frontend Nginx); Jade ejecuta inference/compose.yaml (GPU). Conservar un worker, las rutas persistentes bajo /app/data, los pesos externos de solo lectura, los secretos fuera de Git y el contrato HTTP. El modo local de desarrollo conserva Vite; no volver a describirlo como servidor del despliegue Docker. No publicar el puerto del backend en el host ni ampliar acceso a Jade sin autorización. Mantener requirements-runtime.txt separado de las dependencias de IA. Actualizar documentos de arquitectura, seguridad y operación cuando cambie Compose.
