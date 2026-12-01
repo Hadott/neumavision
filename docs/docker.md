@@ -1,6 +1,6 @@
 # Dockerización de Nina y Jade
 
-Docker Compose ejecuta un proceso de FastAPI y sirve la compilación de React con Nginx. Nginx publica el puerto 8080 en la interfaz local, conserva las rutas de la SPA y reenvía `/api` por la red interna de Compose. Jade sigue ejecutando la inferencia en su EC2. PostgreSQL y los objetos permanecen en RDS y S3.
+Docker Compose ejecuta un proceso de FastAPI y sirve la compilación de React con Nginx. Nginx publica el puerto 8080 en la interfaz local, conserva las rutas de la SPA y reenvía `/api` por la red interna de Compose. Jade ejecuta la inferencia en su EC2 con un Compose independiente y acceso a la GPU. PostgreSQL y los objetos permanecen en RDS y S3.
 
 ## Preparar el entorno
 
@@ -72,6 +72,6 @@ El arranque comprueba que PyTorch puede reservar un tensor en CUDA y carga ambos
 
 ## Verificación realizada
 
-Se construyeron las dos imágenes de Nina y se comprobó con Compose que Nginx sirve la SPA y reenvía `/api/v1/health` al backend. En una prueba separada con la imagen del backend y la red del host se confirmó la conexión de lectura a RDS, una consulta de metadatos de un objeto existente en S3 y el rechazo de credenciales inválidas con RDS real.
-
-En Jade se verificaron la configuración de Compose, el análisis estático del Dockerfile y las pruebas de la API con GPU y modelos simulados. Quedan pendientes la construcción de la imagen de Jade en su entorno, la comprobación con GPU y pesos reales y la medición de una misión completa.
+- **Nina.** Se construyeron y arrancaron ambas imágenes con Docker Compose. Se verificó que Nginx sirve la SPA y reenvía `/api/v1/health`. Desde el contenedor del backend se comprobó la conexión a RDS, la lectura de metadatos de un objeto en S3 y el acceso a `/health` de Jade.
+- **Jade.** El contenedor arrancó con una NVIDIA L4, PyTorch `2.8.0+cu126` y CUDA `12.6`. La API respondió después de precargar los dos checkpoints montados en solo lectura. La unidad systemd anterior quedó deshabilitada.
+- **Misión de prueba, 1 de diciembre de 2026.** La solicitud de análisis devolvió HTTP 200 y la misión pasó a Revisión con las cuatro imágenes procesadas. En Nina transcurrieron 9,96 s entre la primera consulta de progreso y la respuesta final. Para comparar el rendimiento con la referencia de 2 s por imagen, queda por extraer la mediana de inferencia de los registros de Jade.
