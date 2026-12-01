@@ -104,6 +104,6 @@ Para correr las pruebas del backend, ejecuta `python -m pytest -q` desde `backen
 - [Seguridad](docs/seguridad.md)
 - [Flujos del backend](docs/flujos-backend.md)
 - [Entrega y migración](docs/entrega-y-migracion.md)
-- [Dockerización pendiente](docs/docker.md)
+- [Dockerización de Nina](docs/docker.md)
 
 El entorno actual utiliza Vite como servidor de desarrollo y proxy /api en Nina. El despliegue empresarial definitivo queda por definir. La documentación de entrenamiento de modelos se mantiene separada. No copiar credenciales o pesos privados a Git.

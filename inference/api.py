@@ -25,6 +25,14 @@ from app.services.ancho_pista import analizar_archivo, limpiar
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if os.environ.get("INFERENCE_REQUIRE_CUDA") == "1":
+        import torch
+
+        if not torch.cuda.is_available():
+            raise RuntimeError("CUDA no está disponible para el servicio de inferencia.")
+        torch.empty(1, device="cuda")
+        logger.info("GPU: %s · PyTorch: %s · CUDA: %s",
+                    torch.cuda.get_device_name(0), torch.__version__, torch.version.cuda)
     if os.environ.get("INFERENCE_PRELOAD") == "1":
         if not os.environ.get("INFERENCE_TOKEN"):
             raise RuntimeError("Configura INFERENCE_TOKEN para ejecutar el servicio de inferencia.")

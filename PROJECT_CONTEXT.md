@@ -28,4 +28,4 @@ React/TypeScript/Vite en navegador y Nina; Vite reenvía /api a FastAPI/Uvicorn.
 - [Reglas de negocio](docs/casos-de-uso.md)
 - [Decisiones y límites](docs/decisiones-tecnicas.md)
 
-Mantener el MVP simple, preservar autorización por faena, no introducir infraestructura o dependencias innecesarias. Docker y servidor web definitivo están pendientes. Consultar AGENTS.md antes de cambios.
+Mantener el MVP simple, preservar autorización por faena, no introducir infraestructura o dependencias innecesarias. Docker Compose está disponible para Nina y Jade. Nina sirve el frontend con Nginx y Jade conserva systemd como alternativa. Consultar AGENTS.md antes de cambios.

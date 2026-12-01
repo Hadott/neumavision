@@ -1,0 +1,12 @@
+**
+!inference/
+!inference/requirements.txt
+!inference/api.py
+!inference/detection.py
+!inference/pipeline.py
+!inference/postprocessing.py
+!inference/segmentation.py
+!backend/
+!backend/app/
+!backend/app/services/
+!backend/app/services/ancho_pista.py

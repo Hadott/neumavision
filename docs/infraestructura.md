@@ -28,7 +28,7 @@ Coloca los pesos de segmentación y detección en `inference/models/weights_seg.
 
 ### 2. Nina
 
-Instala los requisitos del backend en un entorno virtual, siguiendo el inicio rápido. En Linux, el contenedor del proyecto sirve de referencia para las bibliotecas del sistema que necesita el procesamiento de imágenes. [Inicio rápido](../README.md#inicio-rápido) · [Dockerfile del backend](../backend/Dockerfile)
+Instala los requisitos del backend en un entorno virtual, siguiendo el inicio rápido. Para ejecutar Nina con contenedores, sigue la guía de Docker. [Inicio rápido](../README.md#inicio-rápido) · [Dockerización de Nina](docker.md)
 
 Configura las variables en `backend/.env`. Conserva los valores del archivo existente y ajusta solo los que correspondan al despliegue.
 
@@ -81,7 +81,7 @@ Para actualizar ambos servicios, prepara la misma revisión en las dos instancia
 | Proxy actual | Vite/Node, 0.0.0.0:5173 → /api → Uvicorn 127.0.0.1:8000 |
 | Capacidad de disco/RDS | Dimensionar según volumen y retención requeridos por NeumaDiesel |
 | CUDA/PyTorch | Versiones instaladas no verificadas. Seleccionar versiones estables compatibles con driver, GPU y Ultralytics; registrar las efectivamente probadas. |
-| Docker | No implementado como despliegue integral; ver [sección pendiente](docker.md). |
+| Docker | Compose para Nina con FastAPI y Nginx, y para Jade con CUDA. Ver [guía de Docker](docker.md). |
 
 La configuración de producción de NeumaDiesel no está decidida. Los tipos anteriores son referencia, no capacidad mínima garantizada. Registrar versión Ubuntu, Python, Node, CUDA/PyTorch y driver en el acta de despliegue. Para verificar en Jade:
 
@@ -97,7 +97,7 @@ Ejecutar desde el checkout, adaptando la ruta del entorno virtual real. nvidia-s
 
 Desde frontend/, npm ci y npm run dev. Vite escucha en 0.0.0.0:5173; si Uvicorn no está disponible y no se define BACKEND_URL, intenta iniciarlo desde backend/.venv o backend/venv. Alternativamente iniciar Uvicorn manualmente con el comando anterior y luego Vite. No iniciar procesos duplicados. Verificar con ss -tlnp y curl http://127.0.0.1:8000/api/v1/health. La ruta /health no verifica RDS ni S3.
 
-La sección de compilación anterior describe una **alternativa futura**, no el despliegue actual. NeumaDiesel puede elegir Nginx, otro servidor, plataforma administrada u otro mecanismo compatible con SPA y /api. Antes de exponer el sistema a usuarios finales, definir HTTPS, autenticación, firewall, límites de cuerpo y timeout. Mantener 8000 accesible solo localmente y 8001 solo desde Nina. Evitar publicar 5432.
+La [guía de Docker](docker.md) incluye Nginx para servir la compilación de la SPA y reenviar /api. Antes de exponer el sistema a usuarios finales, definir HTTPS, autenticación, firewall, límites de cuerpo y timeout. Mantener 8000 accesible solo localmente y 8001 solo desde Nina. Evitar publicar 5432.
 
 ### Aprovisionamiento de referencia
 

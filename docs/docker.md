@@ -1,19 +1,77 @@
-# Dockerización — pendiente de implementación
+# Dockerización de Nina y Jade
 
-Estado: no existe un despliegue integral Docker de NeumaVision a la fecha de revisión. El repositorio contiene backend/Dockerfile, backend/.dockerignore y un inference/Dockerfile vacío. No se han identificado Dockerfile del frontend ni Compose. No presentar estos archivos como un despliegue validado.
+Docker Compose ejecuta un proceso de FastAPI y sirve la compilación de React con Nginx. Nginx publica el puerto 8080 en la interfaz local, conserva las rutas de la SPA y reenvía `/api` por la red interna de Compose. Jade sigue ejecutando la inferencia en su EC2. PostgreSQL y los objetos permanecen en RDS y S3.
 
-Esta sección se completará después de implementar y probar la dockerización.
+## Preparar el entorno
 
-| Información por completar | Estado |
-| --- | --- |
-| Dockerfiles finales y versiones base | Pendiente |
-| Estrategia de build frontend y servidor web | Pendiente |
-| Compose o mecanismo elegido | Pendiente |
-| Runtime NVIDIA/CUDA/PyTorch | Pendiente |
-| Montaje persistente de pesos y archivos locales | Pendiente |
-| Redes, puertos, roles IAM y secretos | Pendiente |
-| Migraciones y primer administrador | Pendiente |
-| Comandos de build, arranque, actualización y rollback | Pendiente |
-| Pruebas de instalación limpia y rendimiento | Pendiente |
+- Instala Docker Engine con Docker Compose v2 en el host de Nina.
+- Usa el `backend/.env` local existente con los valores descritos en la guía de infraestructura. Configura `DATABASE_URL` con el destino de RDS y `DETECTOR_MODE=remote` con la URL y el token de Jade. Desde un contenedor, `localhost` apunta al propio contenedor.
+- Si usas el rol IAM de Nina, verifica que el contenedor pueda obtener sus credenciales mediante IMDSv2. En una red bridge de Docker, esto suele requerir un límite de saltos de respuesta de 2. [Configuración de IMDSv2 en AWS](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instancedata-data-retrieval.html)
+- Compose monta `backend/data` en `/app/data`. Conserva ese directorio al actualizar y, si usas `UPLOAD_DIR`, configúralo bajo `/app/data`. La imagen de la API admite los modos `remote` y `mock`. Los modelos locales se ejecutan con la instalación mediante entorno virtual.
 
-Mantener RDS y S3 como servicios externos si esa es la arquitectura elegida. No se ha definido el servidor web de producción. Hasta entonces consultar [infraestructura](infraestructura.md) para el despliegue vigente con Vite y Uvicorn.
+Consulta la [configuración de Nina y Jade](infraestructura.md#instalación).
+
+## Construir y arrancar
+
+Desde la raíz del repositorio:
+
+```bash
+docker compose config --quiet
+docker compose build
+```
+
+Si necesitas aplicar migraciones al RDS de desarrollo, verifica primero que la consulta siguiente devuelva `neumavisiondb`:
+
+```bash
+docker compose run --rm backend python -c "from app.database import engine; from sqlalchemy import text; connection = engine.connect(); print(connection.execute(text('SELECT current_database()')).scalar_one()); connection.close()"
+docker compose run --rm backend alembic upgrade head
+```
+
+Para una base nueva, crea el primer administrador con `docker compose run --rm backend python -m app.cuentas crear --nombre "Administrador" --correo admin@empresa.cl --admin`.
+
+```bash
+docker compose up -d --wait
+curl --fail http://127.0.0.1:8080/api/v1/health
+```
+
+Abre `http://127.0.0.1:8080` desde Nina o mediante un túnel SSH. Para dar acceso a usuarios remotos, coloca un proxy HTTPS delante del puerto local. Nginx admite hasta 1 GiB por solicitud a la API y espera hasta una hora entre lecturas de la respuesta. Si hay otro proxy por delante, configura sus límites para las cargas y la duración del análisis.
+
+## Operación
+
+- Consulta los registros con `docker compose logs -f backend frontend`.
+- Para actualizar, construye la revisión elegida, aplica las migraciones que correspondan y ejecuta `docker compose up -d --wait`. Para recuperar una revisión anterior, comprueba primero que sea compatible con el esquema de la base.
+- Para detener los contenedores, ejecuta `docker compose down`.
+- Tras arrancar, verifica el inicio de sesión y procesa una misión pequeña para comprobar RDS, S3, Jade y la descarga del PDF. La ruta de salud solo comprueba que la API responde.
+
+## Dockerizar Jade
+
+En Jade, usa la misma revisión que en Nina. Instala Docker Engine, Compose v2.30 o posterior y NVIDIA Container Toolkit configurado para Docker. Comprueba con `nvidia-smi` que el driver detecta la GPU. La imagen usa Python 3.12, PyTorch 2.8.0 y CUDA 12.6. [GPU en Compose](https://docs.docker.com/compose/how-tos/gpu-support/) · [Versiones de PyTorch](https://pytorch.org/get-started/previous-versions/)
+
+- Conserva `inference/.env` con el mismo `INFERENCE_TOKEN` que usa Nina. Los dos checkpoints se montan desde `inference/models/` en modo de solo lectura y persisten al reconstruir el contenedor.
+- Permite TCP 8001 en el security group de Jade únicamente desde Nina y configura `INFERENCE_URL` en Nina con la dirección privada de Jade. El contenedor publica 8001 en Jade.
+- Si Jade ya sirve inferencia mediante systemd, construye y verifica el acceso a la GPU antes del cambio. Durante el cambio, libera el puerto parando y deshabilitando la unidad anterior con `sudo systemctl disable --now neumavision-inference`.
+
+Desde la raíz del repositorio en Jade:
+
+```bash
+docker compose -f inference/compose.yaml config --quiet
+docker compose -f inference/compose.yaml build
+docker compose -f inference/compose.yaml run --rm --no-deps inference nvidia-smi
+docker compose -f inference/compose.yaml up -d --wait --wait-timeout 180
+docker compose -f inference/compose.yaml logs --tail 50 inference
+curl --fail http://127.0.0.1:8001/health
+```
+
+El arranque comprueba que PyTorch puede reservar un tensor en CUDA y carga ambos modelos antes de responder a `/health`. Los registros muestran la GPU y las versiones de PyTorch y CUDA. Habilita el arranque de Docker con `sudo systemctl enable --now docker` para que su política `unless-stopped` vuelva a iniciar el contenedor después de un ciclo de EC2. Para revertir el cambio en Jade, ejecuta `docker compose -f inference/compose.yaml down` y vuelve a habilitar la unidad systemd anterior.
+
+## Validar una misión y medir el rendimiento
+
+1. Desde Nina, consulta `/health` en la dirección privada de Jade. Abre la aplicación, inicia sesión con una cuenta de prueba y crea una misión con un lote conocido de fotografías reales.
+2. Ejecuta el análisis, verifica las detecciones y descarga el PDF. Comprueba que S3 recibió los originales, los JPEG procesados y el informe de la misión.
+3. En Jade, descarga los tiempos de esa ejecución con `docker compose -f inference/compose.yaml logs --since 15m --no-color inference`. Compara la mediana de los mensajes `inferencia … s` con la referencia de **2 s por imagen**, usando las mismas fotos y ambos servicios ya calientes. Registra el tamaño del lote, la primera foto por separado, la mediana y el tiempo total de misión. El cálculo de ancho, la espera por los modelos, el arranque en frío y la transferencia tienen tiempos distintos. Usa una misión nueva para cada repetición.
+
+## Verificación realizada
+
+Se construyeron las dos imágenes de Nina y se comprobó con Compose que Nginx sirve la SPA y reenvía `/api/v1/health` al backend. En una prueba separada con la imagen del backend y la red del host se confirmó la conexión de lectura a RDS, una consulta de metadatos de un objeto existente en S3 y el rechazo de credenciales inválidas con RDS real.
+
+En Jade se verificaron la configuración de Compose, el análisis estático del Dockerfile y las pruebas de la API con GPU y modelos simulados. Quedan pendientes la construcción de la imagen de Jade en su entorno, la comprobación con GPU y pesos reales y la medición de una misión completa.

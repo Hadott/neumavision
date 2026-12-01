@@ -9,3 +9,6 @@ models/
 .git/
 .DS_Store
 
+data/
+tests/
+env/

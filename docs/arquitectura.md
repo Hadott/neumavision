@@ -61,4 +61,4 @@ flowchart LR
     U -->|HTTPS teselas| M[Esri / OSM]
 ```
 
-Configuración actual confirmada por el equipo: Vite actúa como servidor y proxy de desarrollo. El servidor web definitivo, TLS y Docker son pendientes del despliegue empresarial. No confundir esta topología con una arquitectura de producción ya implementada. Jade no necesita acceso directo a RDS ni S3. [Infraestructura](infraestructura.md) · [Docker](docker.md).
+Vite actúa como servidor y proxy de desarrollo. Docker Compose ofrece un despliegue de Nina con Nginx y FastAPI. El acceso remoto requiere configurar HTTPS. Jade se comunica con Nina por HTTP privado. [Infraestructura](infraestructura.md) · [Docker](docker.md).
